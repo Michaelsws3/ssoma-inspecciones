@@ -85,6 +85,10 @@ export async function getConfig(): Promise<AppConfig> {
     ai: {
       ...DEFAULT_CONFIG.ai,
       ...(stored.ai || {}),
+      model:
+        !stored.ai?.model || stored.ai.model === 'gemini-2.5-flash'
+          ? 'gemini-3.5-flash-lite'
+          : stored.ai.model,
     },
     riskCatalog: stored.riskCatalog?.length ? stored.riskCatalog : DEFAULT_CONFIG.riskCatalog,
     customPlaces: stored.customPlaces || [],

@@ -45,8 +45,8 @@ function parseJsonResponse(raw: string): AiAnalysisResult {
 export const geminiAdapter: AiProviderAdapter = {
   id: 'gemini',
   label: 'Google Gemini',
-  defaultModel: 'gemini-2.5-flash',
-  suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+  defaultModel: 'gemini-3.5-flash-lite',
+  suggestedModels: ['gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-2.5-pro'],
 
   async testConnection(config: AiConfig) {
     if (!config.apiKey.trim()) {
