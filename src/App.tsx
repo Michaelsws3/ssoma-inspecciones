@@ -2,19 +2,21 @@ import { useEffect, useState } from 'react';
 import { WifiOff } from 'lucide-react';
 import { InspectionEditor } from './components/InspectionEditor';
 import { InspectionList } from './components/InspectionList';
+import { NewNotebookModal } from './components/NewNotebookModal';
 import { SettingsView } from './components/SettingsView';
-import { DEFAULT_CONFIG, DEFAULT_INSPECTION_TYPES } from './constants/defaults';
+import { DEFAULT_CONFIG } from './constants/defaults';
 import {
   clearCustomTemplate,
   deleteInspection,
   getConfig,
+  getStorageEstimate,
   listInspections,
   saveConfig,
   saveCustomTemplate,
   saveInspection,
 } from './services/db';
 import { exportInspectionToXlsm } from './services/excelExporter';
-import type { AppConfig, Inspection } from './types/inspection';
+import type { AppConfig, Inspection, InspectionTypeKey } from './types/inspection';
 
 type Screen = 'list' | 'edit' | 'settings';
 
@@ -38,10 +40,22 @@ export function App() {
   const [inspections, setInspections] = useState<Inspection[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
+  const [showNewModal, setShowNewModal] = useState(false);
+  const [storageInfo, setStorageInfo] = useState<{
+    usedMB: number;
+    quotaMB: number;
+    percent: number;
+    isLow: boolean;
+  } | null>(null);
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [exporting, setExporting] = useState(false);
+
+  const refreshStorage = async () => {
+    const info = await getStorageEstimate();
+    setStorageInfo(info);
+  };
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -62,32 +76,53 @@ export function App() {
       ]);
       setInspections(loadedInspections);
       setConfig(loadedConfig);
+      await refreshStorage();
     })();
   }, []);
 
   const activeInspection = inspections.find((i) => i.id === activeId) || null;
+  const lastNotebook = inspections[0];
 
-  const handleNewInspection = async () => {
+  const handleCreateNotebook = async (data: {
+    campamento: string;
+    tiposInspeccion: Record<InspectionTypeKey, boolean>;
+    responsableArea: string;
+    responsableInspeccion: string;
+    numTrabajadores: string;
+  }) => {
     const now = Date.now();
+    const fecha = getLocalDateStr();
+    const hora = getLocalTimeStr();
+    const campCfg = config.campamentos.find((c) => c.nombre === data.campamento);
+
     const fresh: Inspection = {
       id: crypto.randomUUID(),
-      fecha: getLocalDateStr(),
-      hora: getLocalTimeStr(),
-      areaInspeccionada: '',
-      responsableArea: '',
-      responsableInspeccion: config.defaultResponsableInspeccion || '',
-      numTrabajadores: '-',
-      tiposInspeccion: { ...DEFAULT_INSPECTION_TYPES },
+      nombre: `${data.campamento} · ${fecha}`,
+      campamento: data.campamento,
+      lugarActivo: campCfg?.lugares[0] || '',
+      nextObsNumber: 1,
+      fecha,
+      hora,
+      areaInspeccionada: data.campamento,
+      responsableArea: data.responsableArea,
+      responsableInspeccion: data.responsableInspeccion,
+      numTrabajadores: data.numTrabajadores || '-',
+      tiposInspeccion: data.tiposInspeccion,
       observaciones: [],
       participantes: [],
       status: 'Borrador',
+      exportedFilenames: [],
+      recentCorrections: [],
       createdAt: now,
       updatedAt: now,
     };
+
     await saveInspection(fresh);
     setInspections((prev) => [fresh, ...prev]);
     setActiveId(fresh.id);
+    setShowNewModal(false);
     setScreen('edit');
+    await refreshStorage();
   };
 
   const handleUpdateInspection = async (updated: Inspection) => {
@@ -96,6 +131,7 @@ export function App() {
       prev.map((i) => (i.id === withTimestamp.id ? withTimestamp : i))
     );
     await saveInspection(withTimestamp);
+    await refreshStorage();
   };
 
   const handleDeleteInspection = async (id: string) => {
@@ -105,6 +141,7 @@ export function App() {
       setActiveId(null);
       setScreen('list');
     }
+    await refreshStorage();
   };
 
   const handleSaveConfig = async (next: AppConfig) => {
@@ -155,7 +192,7 @@ export function App() {
         if (navigator.canShare?.({ files: [file] })) {
           await navigator.share({
             title: filename,
-            text: `Reporte de inspección SSOMA — ${activeInspection.areaInspeccionada || 'Cerro Lindo'}`,
+            text: `Reporte de inspección SSOMA — ${activeInspection.campamento}`,
             files: [file],
           });
         } else {
@@ -191,7 +228,8 @@ export function App() {
       {screen === 'list' && (
         <InspectionList
           inspections={inspections}
-          onNew={handleNewInspection}
+          storageInfo={storageInfo}
+          onNew={() => setShowNewModal(true)}
           onSelect={(id) => {
             setActiveId(id);
             setScreen('edit');
@@ -221,6 +259,25 @@ export function App() {
           onUploadTemplate={handleUploadTemplate}
           onResetTemplate={handleResetTemplate}
           onBack={() => setScreen('list')}
+        />
+      )}
+
+      {showNewModal && (
+        <NewNotebookModal
+          campamentos={config.campamentos}
+          defaultResponsableInspeccion={config.defaultResponsableInspeccion}
+          lastNotebook={
+            lastNotebook
+              ? {
+                  responsableArea: lastNotebook.responsableArea,
+                  responsableInspeccion: lastNotebook.responsableInspeccion,
+                  numTrabajadores: lastNotebook.numTrabajadores,
+                  tiposInspeccion: lastNotebook.tiposInspeccion,
+                }
+              : undefined
+          }
+          onCreate={handleCreateNotebook}
+          onClose={() => setShowNewModal(false)}
         />
       )}
     </div>

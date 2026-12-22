@@ -1,8 +1,28 @@
 import { useState } from 'react';
-import { ArrowLeft, Plus, RotateCcw, Upload, Check, Trash2, Sparkles, Eye, EyeOff } from 'lucide-react';
-import { DEFAULT_CONFIG, DEFAULT_RISK_CATALOG } from '../constants/defaults';
+import {
+  ArrowLeft,
+  Plus,
+  RotateCcw,
+  Upload,
+  Check,
+  Trash2,
+  Sparkles,
+  Eye,
+  EyeOff,
+  ChevronUp,
+  ChevronDown,
+  MapPin,
+  PenTool,
+} from 'lucide-react';
+import {
+  APP_VERSION,
+  DEFAULT_CAMP_LUGARES,
+  DEFAULT_CONFIG,
+  DEFAULT_RISK_CATALOG,
+} from '../constants/defaults';
 import { getAiAdapter, listAiProviders } from '../services/aiProvider';
-import type { AiProviderId, AppConfig, RiskCatalogItem } from '../types/inspection';
+import type { AiProviderId, AppConfig, CampamentoConfig, RiskCatalogItem } from '../types/inspection';
+import { convertSignatureToTransparentPng } from '../utils/image';
 
 interface Props {
   config: AppConfig;
@@ -27,6 +47,15 @@ export function SettingsView({
   const [showKey, setShowKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const [selectedCampId, setSelectedCampId] = useState<string>(
+    config.campamentos[0]?.id || ''
+  );
+  const [newCampName, setNewCampName] = useState('');
+  const [newLugarName, setNewLugarName] = useState('');
+  const [sigName, setSigName] = useState('');
+  const [sigCargo, setSigCargo] = useState('');
+  const [convertingSig, setConvertingSig] = useState(false);
 
   const providers = listAiProviders();
   const activeAdapter = getAiAdapter(draft.ai.provider);
@@ -192,19 +221,35 @@ export function SettingsView({
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              Responsable de la Inspección (predeterminado)
-            </label>
-            <input
-              type="text"
-              value={draft.defaultResponsableInspeccion}
-              onChange={(e) =>
-                setDraft({ ...draft, defaultResponsableInspeccion: e.target.value })
-              }
-              placeholder="Tu nombre completo"
-              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Empresa por defecto (obs.)
+              </label>
+              <input
+                type="text"
+                value={draft.defaultEmpresa}
+                onChange={(e) =>
+                  setDraft({ ...draft, defaultEmpresa: e.target.value })
+                }
+                placeholder="NEXA"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Responsable de la Inspección (predeterminado)
+              </label>
+              <input
+                type="text"
+                value={draft.defaultResponsableInspeccion}
+                onChange={(e) =>
+                  setDraft({ ...draft, defaultResponsableInspeccion: e.target.value })
+                }
+                placeholder="Tu nombre completo"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
           <button
             type="button"
@@ -418,9 +463,7 @@ export function SettingsView({
               className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
             >
               <option value="Seguridad y salud">Seguridad y salud</option>
-              <option value="Higiene y saneamiento (campamento)">
-                Higiene y saneamiento (campamento)
-              </option>
+              <option value="Higiene y saneamiento">Higiene y saneamiento</option>
               <option value="Medio ambiente">Medio ambiente</option>
             </select>
             <div className="flex gap-2">
@@ -442,6 +485,290 @@ export function SettingsView({
             </div>
           </div>
         </section>
+
+        {/* Campamentos y Lugares */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-orange-600" />
+            <h2 className="text-sm font-bold text-slate-900">Campamentos y Lugares</h2>
+          </div>
+
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {draft.campamentos.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedCampId(c.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition ${
+                  selectedCampId === c.id
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-700 border-slate-200'
+                }`}
+              >
+                {c.nombre}
+              </button>
+            ))}
+          </div>
+
+          {(() => {
+            const activeCamp = draft.campamentos.find((c) => c.id === selectedCampId);
+            if (!activeCamp) return null;
+
+            const updateCamp = (updater: (c: CampamentoConfig) => CampamentoConfig) => {
+              setDraft({
+                ...draft,
+                campamentos: draft.campamentos.map((c) =>
+                  c.id === activeCamp.id ? updater(c) : c
+                ),
+              });
+            };
+
+            const moveLugar = (idx: number, dir: -1 | 1) => {
+              const target = idx + dir;
+              if (target < 0 || target >= activeCamp.lugares.length) return;
+              updateCamp((c) => {
+                const next = [...c.lugares];
+                [next[idx], next[target]] = [next[target], next[idx]];
+                return { ...c, lugares: next };
+              });
+            };
+
+            return (
+              <div className="space-y-3 pt-1">
+                <div className="flex gap-2 items-center">
+                  <input
+                    type="text"
+                    value={activeCamp.nombre}
+                    onChange={(e) =>
+                      updateCamp((c) => ({ ...c, nombre: e.target.value }))
+                    }
+                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold"
+                  />
+                  {draft.campamentos.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!window.confirm(`¿Eliminar campamento "${activeCamp.nombre}"?`)) return;
+                        const next = draft.campamentos.filter((c) => c.id !== activeCamp.id);
+                        setDraft({ ...draft, campamentos: next });
+                        setSelectedCampId(next[0]?.id || '');
+                      }}
+                      className="p-2 rounded-xl text-rose-600 bg-rose-50"
+                      aria-label="Eliminar campamento"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {activeCamp.lugares.map((lug, idx) => (
+                    <div key={`${activeCamp.id}-${idx}`} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={lug}
+                        onChange={(e) =>
+                          updateCamp((c) => ({
+                            ...c,
+                            lugares: c.lugares.map((l, i) => (i === idx ? e.target.value : l)),
+                          }))
+                        }
+                        className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => moveLugar(idx, -1)}
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600"
+                        aria-label="Subir"
+                      >
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moveLugar(idx, 1)}
+                        className="p-1.5 rounded-lg border border-slate-200 text-slate-600"
+                        aria-label="Bajar"
+                      >
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateCamp((c) => ({
+                            ...c,
+                            lugares: c.lugares.filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
+                        aria-label="Eliminar lugar"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newLugarName}
+                    onChange={(e) => setNewLugarName(e.target.value)}
+                    placeholder="Agregar lugar a este campamento..."
+                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newLugarName.trim()) return;
+                      updateCamp((c) => ({
+                        ...c,
+                        lugares: [...c.lugares, newLugarName.trim()],
+                      }));
+                      setNewLugarName('');
+                    }}
+                    className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center gap-1"
+                  >
+                    <Plus className="w-4 h-4" /> Lugar
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="pt-2 border-t border-slate-200 flex gap-2">
+            <input
+              type="text"
+              value={newCampName}
+              onChange={(e) => setNewCampName(e.target.value)}
+              placeholder="Nuevo campamento..."
+              className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                if (!newCampName.trim()) return;
+                const id = `camp-${Date.now()}`;
+                setDraft({
+                  ...draft,
+                  campamentos: [
+                    ...draft.campamentos,
+                    { id, nombre: newCampName.trim(), lugares: [...DEFAULT_CAMP_LUGARES] },
+                  ],
+                });
+                setSelectedCampId(id);
+                setNewCampName('');
+              }}
+              className="px-3 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold flex items-center gap-1"
+            >
+              <Plus className="w-4 h-4" /> Campamento
+            </button>
+          </div>
+        </section>
+
+        {/* Firmas guardadas (PNG transparente) */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <PenTool className="w-4 h-4 text-orange-600" />
+            <h2 className="text-sm font-bold text-slate-900">
+              Firmas guardadas (PNG transparente)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500">
+            Sube una foto o imagen de tu firma sobre papel blanco; la app la convierte automáticamente a PNG sin fondo para el Excel.
+          </p>
+
+          {draft.savedSignatures.length > 0 && (
+            <div className="space-y-2">
+              {draft.savedSignatures.map((sig) => (
+                <div
+                  key={sig.id}
+                  className="flex items-center justify-between gap-3 border border-slate-200 rounded-xl p-2.5 bg-slate-50"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-bold text-slate-900 truncate">{sig.nombre}</p>
+                    <p className="text-[11px] text-slate-500 truncate">{sig.cargo}</p>
+                  </div>
+                  <img
+                    src={sig.firma.dataUrl}
+                    alt={sig.nombre}
+                    className="h-10 max-w-[110px] object-contain bg-white border border-slate-200 rounded px-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        savedSignatures: draft.savedSignatures.filter((s) => s.id !== sig.id),
+                      })
+                    }
+                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                    aria-label="Eliminar firma"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={sigName}
+              onChange={(e) => setSigName(e.target.value)}
+              placeholder="Nombres y apellidos"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              value={sigCargo}
+              onChange={(e) => setSigCargo(e.target.value)}
+              placeholder="Cargo"
+              className="rounded-xl border border-slate-300 px-3 py-2 text-xs"
+            />
+          </div>
+
+          <label className="w-full py-2.5 px-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer">
+            <Upload className="w-4 h-4" />
+            {convertingSig ? 'Convirtiendo a PNG transparente...' : 'Subir imagen de firma'}
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                setConvertingSig(true);
+                try {
+                  const png = await convertSignatureToTransparentPng(file);
+                  setDraft({
+                    ...draft,
+                    savedSignatures: [
+                      ...draft.savedSignatures,
+                      {
+                        id: `sig-${Date.now()}`,
+                        nombre: sigName.trim() || 'Inspector SSOMA',
+                        cargo: sigCargo.trim() || 'Supervisor',
+                        firma: png,
+                      },
+                    ],
+                  });
+                  setSigName('');
+                  setSigCargo('');
+                } catch (err) {
+                  alert(err instanceof Error ? err.message : 'Error al procesar firma.');
+                } finally {
+                  setConvertingSig(false);
+                  e.target.value = '';
+                }
+              }}
+            />
+          </label>
+        </section>
+
+        <p className="text-center text-[11px] text-slate-400 pt-2">
+          Versión instalada: {APP_VERSION}
+        </p>
       </main>
     </div>
   );

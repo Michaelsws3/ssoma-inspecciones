@@ -85,7 +85,7 @@ export function ObservationModal({
   const activeRisks = riskCatalog.filter((r) => r.activo);
   const categories = [
     'Seguridad y salud',
-    'Higiene y saneamiento (campamento)',
+    'Higiene y saneamiento',
     'Medio ambiente',
   ] as const;
 
@@ -203,6 +203,7 @@ export function ObservationModal({
     const now = Date.now();
     const obs: Observation = {
       id: initial?.id || crypto.randomUUID(),
+      numero: initial?.numero || 1,
       fecha,
       empresa: empresa.trim(),
       lugarEspecifico: lugarFinal,
@@ -213,6 +214,9 @@ export function ObservationModal({
       plazoCierre: plazoCierre.trim(),
       responsable: responsable.trim(),
       estado,
+      workflowStatus:
+        initial?.workflowStatus ||
+        (aiStatus === 'done' || aiStatus === 'review' ? 'Por revisar' : 'Capturada'),
       notaTexto: notaTexto.trim(),
       notaAudio,
       fotoAntes,
