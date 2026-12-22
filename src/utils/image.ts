@@ -128,6 +128,7 @@ export interface WatermarkMetadata {
   gps?: { lat: number; lng: number } | null;
   sinMarcaOriginal?: boolean;
   agregarDatosEnGaleria?: boolean;
+  labelPrefix?: string;
 }
 
 /**
@@ -200,7 +201,7 @@ export async function createWatermarkedBundle(
     const ctx = markCanvas.getContext('2d')!;
     ctx.drawImage(origCanvas, 0, 0);
 
-    const obsLabel = `Obs. ${String(meta.obsNumero).padStart(2, '0')}`;
+    const obsLabel = `${meta.labelPrefix || ''}Obs. ${String(meta.obsNumero).padStart(2, '0')}`;
     const gpsText = meta.gps
       ? `GPS: ${meta.gps.lat.toFixed(5)}, ${meta.gps.lng.toFixed(5)}`
       : 'GPS no disponible';

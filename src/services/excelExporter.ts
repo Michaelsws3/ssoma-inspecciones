@@ -428,6 +428,44 @@ export async function exportInspectionToXlsm(
   const row12 = findOrCreateRow(sheetDoc, sheetData, 12);
   setInlineStringCell(sheetDoc, row12, 'B12', config.employer.objetivoInspeccion);
 
+  // 3b. Preparar estilo verde en xl/styles.xml si hay observaciones con estado "Cerrado"
+  let closedStyleId: string | null = null;
+  if (inspection.observaciones.some((o) => o.estado === 'Cerrado')) {
+    const stylesFile = zip.file('xl/styles.xml');
+    if (stylesFile) {
+      const stylesXml = await stylesFile.async('string');
+      const stylesDoc = parser.parseFromString(stylesXml, 'application/xml');
+      const fillsEl = stylesDoc.getElementsByTagNameNS(NS_MAIN, 'fills')[0];
+      const cellXfsEl = stylesDoc.getElementsByTagNameNS(NS_MAIN, 'cellXfs')[0];
+      if (fillsEl && cellXfsEl) {
+        const fillList = Array.from(fillsEl.getElementsByTagNameNS(NS_MAIN, 'fill'));
+        const newFillId = fillList.length;
+        const fillEl = stylesDoc.createElementNS(NS_MAIN, 'fill');
+        const patEl = stylesDoc.createElementNS(NS_MAIN, 'patternFill');
+        patEl.setAttribute('patternType', 'solid');
+        const fgEl = stylesDoc.createElementNS(NS_MAIN, 'fgColor');
+        fgEl.setAttribute('rgb', 'FF00B050');
+        patEl.appendChild(fgEl);
+        fillEl.appendChild(patEl);
+        fillsEl.appendChild(fillEl);
+        fillsEl.setAttribute('count', String(newFillId + 1));
+
+        const xfList = Array.from(cellXfsEl.getElementsByTagNameNS(NS_MAIN, 'xf'));
+        const baseXf = xfList[28] || xfList[0];
+        if (baseXf) {
+          const newXf = baseXf.cloneNode(true) as Element;
+          newXf.setAttribute('fillId', String(newFillId));
+          newXf.setAttribute('applyFill', '1');
+          const newXfIdx = xfList.length;
+          cellXfsEl.appendChild(newXf);
+          cellXfsEl.setAttribute('count', String(newXfIdx + 1));
+          closedStyleId = String(newXfIdx);
+          zip.file('xl/styles.xml', serializer.serializeToString(stylesDoc));
+        }
+      }
+    }
+  }
+
   // 4. Escribir observaciones (filas 15 .. 14 + obsRowsTotal)
   for (let i = 0; i < obsRowsTotal; i++) {
     const r = 15 + i;
@@ -444,6 +482,12 @@ export async function exportInspectionToXlsm(
       setInlineStringCell(sheetDoc, rowEl, `J${r}`, formatDateEs(obs.plazoCierre));
       setInlineStringCell(sheetDoc, rowEl, `K${r}`, obs.responsable);
       setInlineStringCell(sheetDoc, rowEl, `L${r}`, obs.estado || 'Abierto');
+      if (obs.estado === 'Cerrado' && closedStyleId) {
+        const lCell = Array.from(rowEl.getElementsByTagNameNS(NS_MAIN, 'c')).find(
+          (c) => c.getAttribute('r') === `L${r}`
+        );
+        if (lCell) lCell.setAttribute('s', closedStyleId);
+      }
     } else {
       for (const col of ['B', 'C', 'D', 'E', 'G', 'H', 'I', 'J', 'K']) {
         setInlineStringCell(sheetDoc, rowEl, `${col}${r}`, '');

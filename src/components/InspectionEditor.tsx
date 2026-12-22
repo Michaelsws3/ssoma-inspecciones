@@ -88,6 +88,47 @@ export function InspectionEditor({
     issues: { label: string; missing: string[] }[];
     share: boolean;
   } | null>(null);
+  const [listFilter, setListFilter] = useState<'todas' | 'revisar' | 'aprobadas' | 'sin_despues'>(
+    'todas'
+  );
+
+  const isObsComplete = (obs: Observation) =>
+    Boolean(
+      obs.lugarEspecifico.trim() &&
+        obs.descripcion.trim() &&
+        obs.tipo &&
+        obs.riesgoAsociado.trim() &&
+        obs.accionCorrectiva.trim()
+    );
+
+  const readyToApproveCount = inspection.observaciones.filter(
+    (o) =>
+      o.workflowStatus !== 'Aprobada' &&
+      o.aiStatus !== 'review' &&
+      o.aiStatus !== 'error' &&
+      isObsComplete(o)
+  ).length;
+
+  const filteredObservations = inspection.observaciones.filter((o) => {
+    if (listFilter === 'revisar') return o.workflowStatus !== 'Aprobada';
+    if (listFilter === 'aprobadas') return o.workflowStatus === 'Aprobada';
+    if (listFilter === 'sin_despues') return !o.fotoDespues;
+    return true;
+  });
+
+  const handleBatchApproveReady = () => {
+    if (readyToApproveCount === 0) return;
+    const now = Date.now();
+    const nextObs = inspection.observaciones.map((o) =>
+      o.workflowStatus !== 'Aprobada' &&
+      o.aiStatus !== 'review' &&
+      o.aiStatus !== 'error' &&
+      isObsComplete(o)
+        ? { ...o, workflowStatus: 'Aprobada' as const, updatedAt: now }
+        : o
+    );
+    onChange({ ...inspection, observaciones: nextObs });
+  };
 
   const campConfig =
     config.campamentos.find((c) => c.nombre === inspection.campamento) ||
@@ -550,12 +591,70 @@ export function InspectionEditor({
               </div>
             )}
 
-            {inspection.observaciones.length === 0 ? (
+            {inspection.observaciones.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {(
+                    [
+                      ['todas', `Todas (${inspection.observaciones.length})`],
+                      [
+                        'revisar',
+                        `Por revisar (${
+                          inspection.observaciones.filter((o) => o.workflowStatus !== 'Aprobada')
+                            .length
+                        })`,
+                      ],
+                      [
+                        'aprobadas',
+                        `Aprobadas (${
+                          inspection.observaciones.filter((o) => o.workflowStatus === 'Aprobada')
+                            .length
+                        })`,
+                      ],
+                      [
+                        'sin_despues',
+                        `Falta después (${
+                          inspection.observaciones.filter((o) => !o.fotoDespues).length
+                        })`,
+                      ],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setListFilter(key)}
+                      className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold whitespace-nowrap border transition ${
+                        listFilter === key
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {readyToApproveCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleBatchApproveReady}
+                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs"
+                  >
+                    <Check className="w-4 h-4" />
+                    Aprobar completas ({readyToApproveCount})
+                  </button>
+                )}
+              </div>
+            )}
+
+            {filteredObservations.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-500">
-                No hay observaciones registradas aún. Toca el botón superior para tomar una foto o registrar un hallazgo.
+                {inspection.observaciones.length === 0
+                  ? 'No hay observaciones registradas aún. Toca el botón superior para tomar una foto o registrar un hallazgo.'
+                  : 'No hay observaciones en este filtro.'}
               </div>
             ) : (
-              inspection.observaciones.map((obs, idx) => (
+              filteredObservations.map((obs, idx) => (
                 <div
                   key={obs.id}
                   className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs space-y-2.5"

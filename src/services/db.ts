@@ -265,3 +265,57 @@ export async function getStorageEstimate(): Promise<{
     return null;
   }
 }
+
+export async function exportBackupJson(): Promise<string> {
+  const [inspections, config] = await Promise.all([listInspections(), getConfig()]);
+  const safeConfig: AppConfig = {
+    ...config,
+    ai: {
+      ...config.ai,
+      apiKey: '', // Nunca exportar la API key en respaldos
+    },
+  };
+  return JSON.stringify(
+    {
+      schema: 'ssoma-cl-backup-v1',
+      exportedAt: new Date().toISOString(),
+      config: safeConfig,
+      inspections,
+    },
+    null,
+    2
+  );
+}
+
+export async function importBackupJson(jsonText: string): Promise<{
+  inspectionsCount: number;
+}> {
+  const data = JSON.parse(jsonText);
+  if (data?.schema !== 'ssoma-cl-backup-v1' || !Array.isArray(data.inspections)) {
+    throw new Error('El archivo no es un respaldo válido de SSOMA Cerro Lindo.');
+  }
+  const db = await getDB();
+  const currentConfig = await getConfig();
+
+  if (data.config) {
+    await saveConfig({
+      ...currentConfig,
+      ...data.config,
+      ai: {
+        ...currentConfig.ai,
+        ...(data.config.ai || {}),
+        // Conservar la API key local si ya estaba configurada
+        apiKey: currentConfig.ai.apiKey || '',
+      },
+    });
+  }
+
+  let count = 0;
+  for (const raw of data.inspections) {
+    const { migrated } = migrateInspection(raw);
+    await db.put('inspections', migrated);
+    count++;
+  }
+
+  return { inspectionsCount: count };
+}

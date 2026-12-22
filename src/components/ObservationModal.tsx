@@ -21,7 +21,7 @@ import type {
   RiskCatalogItem,
   StoredImage,
 } from '../types/inspection';
-import { compressImageFile } from '../utils/image';
+import { compressImageFile, createWatermarkedBundle } from '../utils/image';
 
 interface Props {
   initial?: Observation;
@@ -103,9 +103,32 @@ export function ObservationModal({
     if (!file) return;
     setCompressing(target);
     try {
-      const compressed = await compressImageFile(file, 1024, 0.72);
-      if (target === 'antes') setFotoAntes(compressed);
-      else setFotoDespues(compressed);
+      if (target === 'antes') {
+        const compressed = await compressImageFile(file, 1024, 0.72);
+        setFotoAntes(compressed);
+      } else {
+        const now = new Date();
+        const fechaHora = `${String(now.getDate()).padStart(2, '0')}/${String(
+          now.getMonth() + 1
+        ).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(
+          2,
+          '0'
+        )}:${String(now.getMinutes()).padStart(2, '0')}`;
+        const lugarFinal =
+          lugarSelect === '__OTRO__' ? lugarManual.trim() : lugarSelect.trim();
+        const bundle = await createWatermarkedBundle(file, {
+          fechaHora,
+          campamento,
+          lugar: lugarFinal,
+          obsNumero: initial?.numero || 1,
+          gps: null,
+          labelPrefix: 'DESPUÉS • ',
+        });
+        setFotoDespues(bundle.fotoMarcada);
+        if (estado !== 'Cerrado') {
+          setEstado('Cerrado');
+        }
+      }
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Error al procesar la imagen.');
     } finally {

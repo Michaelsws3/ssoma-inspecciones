@@ -8,8 +8,10 @@ import { DEFAULT_CONFIG } from './constants/defaults';
 import {
   clearCustomTemplate,
   deleteInspection,
+  exportBackupJson,
   getConfig,
   getStorageEstimate,
+  importBackupJson,
   listInspections,
   saveConfig,
   saveCustomTemplate,
@@ -327,6 +329,27 @@ export function App() {
           onSaveConfig={handleSaveConfig}
           onUploadTemplate={handleUploadTemplate}
           onResetTemplate={handleResetTemplate}
+          onExportBackup={async () => {
+            const json = await exportBackupJson();
+            const blob = new Blob([json], { type: 'application/json' });
+            downloadBlob(blob, `Respaldo_SSOMA_${getLocalDateStr()}.json`);
+          }}
+          onImportBackup={async (file) => {
+            try {
+              const text = await file.text();
+              const { inspectionsCount } = await importBackupJson(text);
+              const [loadedInspections, loadedConfig] = await Promise.all([
+                listInspections(),
+                getConfig(),
+              ]);
+              setInspections(loadedInspections);
+              setConfig(loadedConfig);
+              await refreshStorage();
+              alert(`Respaldo restaurado (${inspectionsCount} cuadernos).`);
+            } catch (err) {
+              alert(err instanceof Error ? err.message : 'Error al restaurar respaldo.');
+            }
+          }}
           onBack={() => setScreen('list')}
         />
       )}

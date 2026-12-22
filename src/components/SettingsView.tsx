@@ -13,6 +13,8 @@ import {
   ChevronDown,
   MapPin,
   PenTool,
+  Download,
+  HardDrive,
 } from 'lucide-react';
 import {
   APP_VERSION,
@@ -29,6 +31,8 @@ interface Props {
   onSaveConfig: (next: AppConfig) => void;
   onUploadTemplate: (file: File) => Promise<void>;
   onResetTemplate: () => Promise<void>;
+  onExportBackup: () => Promise<void>;
+  onImportBackup: (file: File) => Promise<void>;
   onBack: () => void;
 }
 
@@ -37,6 +41,8 @@ export function SettingsView({
   onSaveConfig,
   onUploadTemplate,
   onResetTemplate,
+  onExportBackup,
+  onImportBackup,
   onBack,
 }: Props) {
   const [draft, setDraft] = useState<AppConfig>(structuredClone(config));
@@ -764,6 +770,43 @@ export function SettingsView({
               }}
             />
           </label>
+        </section>
+
+        {/* Respaldo completo (.json) */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-4 h-4 text-orange-600" />
+            <h2 className="text-sm font-bold text-slate-900">
+              Copia de seguridad (.json)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500">
+            Guarda todos tus cuadernos, fotos, campamentos, riesgos y firmas en un archivo para no perder nada si cambias de celular. (La API key no se incluye por seguridad).
+          </p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={onExportBackup}
+              className="py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-4 h-4" />
+              Exportar respaldo
+            </button>
+            <label className="py-2.5 px-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+              <Upload className="w-4 h-4" />
+              Restaurar respaldo
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (file) await onImportBackup(file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
         </section>
 
         <p className="text-center text-[11px] text-slate-400 pt-2">
