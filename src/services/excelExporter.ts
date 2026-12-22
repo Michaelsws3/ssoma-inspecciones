@@ -553,8 +553,9 @@ export async function exportInspectionToXlsm(
   // Fotos de observaciones: Col M (0-indexed 12, ~420x208px) y Cols N:O (0-indexed 13, ~388x208px)
   inspection.observaciones.forEach((obs, idx) => {
     const row0 = 14 + idx; // Excel fila 15 = 0-indexed 14
-    if (obs.fotoAntes) {
-      appendImage(obs.fotoAntes, `obs_${idx + 1}_antes`, 12, row0, 420, 205);
+    const imgAntes = obs.fotoMarcada || obs.fotoAntes;
+    if (imgAntes) {
+      appendImage(imgAntes, `obs_${idx + 1}_antes`, 12, row0, 420, 205);
     }
     if (obs.fotoDespues) {
       appendImage(obs.fotoDespues, `obs_${idx + 1}_despues`, 13, row0, 385, 205);

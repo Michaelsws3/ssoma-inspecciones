@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   FileText,
   Sparkles,
+  Camera,
 } from 'lucide-react';
 import { DEFAULT_PLACES, INSPECTION_TYPE_LABELS } from '../constants/defaults';
 import { addDaysIso, getAiAdapter } from '../services/aiProvider';
@@ -24,6 +25,7 @@ import type {
   Participant,
 } from '../types/inspection';
 import { ObservationModal } from './ObservationModal';
+import { QuickCaptureView } from './QuickCaptureView';
 
 interface Props {
   inspection: Inspection;
@@ -36,7 +38,7 @@ interface Props {
   onBack: () => void;
 }
 
-type Tab = 'datos' | 'observaciones' | 'participantes';
+type Tab = 'capturar' | 'observaciones' | 'datos' | 'participantes';
 
 function computeStatus(obsList: Observation[], current: InspectionStatus): InspectionStatus {
   if (obsList.some((o) => o.aiStatus === 'pending' || o.aiStatus === 'error')) {
@@ -61,14 +63,40 @@ export function InspectionEditor({
   onExport,
   onBack,
 }: Props) {
-  const [tab, setTab] = useState<Tab>('observaciones');
+  const [tab, setTab] = useState<Tab>('capturar');
   const [editingObs, setEditingObs] = useState<Observation | null>(null);
   const [showNewObsModal, setShowNewObsModal] = useState(false);
   const [interpreting, setInterpreting] = useState(false);
 
+  const campConfig =
+    config.campamentos.find((c) => c.nombre === inspection.campamento) ||
+    config.campamentos[0];
+  const campLugares = campConfig?.lugares || [];
+  const activeLugar = inspection.lugarActivo || campLugares[0] || '';
+
   const pendingObs = inspection.observaciones.filter(
     (o) => o.aiStatus === 'pending' || o.aiStatus === 'error'
   );
+
+  const handleCaptureObservation = (obs: Observation) => {
+    const nextObs = [...inspection.observaciones, obs];
+    onChange({
+      ...inspection,
+      observaciones: nextObs,
+      nextObsNumber: (inspection.nextObsNumber || nextObs.length) + 1,
+      status: computeStatus(nextObs, inspection.status),
+    });
+  };
+
+  const handleUndoLast = () => {
+    if (inspection.observaciones.length === 0) return;
+    const nextObs = inspection.observaciones.slice(0, -1);
+    onChange({
+      ...inspection,
+      observaciones: nextObs,
+      status: computeStatus(nextObs, inspection.status),
+    });
+  };
 
   const toggleType = (key: InspectionTypeKey) => {
     onChange({
@@ -227,14 +255,15 @@ export function InspectionEditor({
           </button>
           <div className="flex-1 min-w-0">
             <h1 className="text-sm font-bold truncate">
-              {inspection.areaInspeccionada.trim() || 'Nueva Inspección'}
+              {inspection.campamento}
+              {activeLugar ? ` · ${activeLugar}` : ''}
             </h1>
             <p className="text-[11px] text-slate-300 flex items-center gap-1.5">
               <span>{inspection.fecha}</span>
               <span>•</span>
-              <span>{inspection.hora}</span>
+              <span>{inspection.observaciones.length} obs.</span>
               <span>•</span>
-              <span className="text-emerald-400">Guardado automático</span>
+              <span className="text-emerald-400">Guardado local</span>
             </p>
           </div>
           <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-800 text-slate-200">
@@ -242,11 +271,35 @@ export function InspectionEditor({
           </span>
         </div>
 
-        <nav className="grid grid-cols-3 gap-1.5 mt-3 max-w-xl mx-auto">
+        <nav className="grid grid-cols-4 gap-1 mt-3 max-w-xl mx-auto">
+          <button
+            type="button"
+            onClick={() => setTab('capturar')}
+            className={`py-2 px-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
+              tab === 'capturar'
+                ? 'bg-orange-600 text-white'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <Camera className="w-3.5 h-3.5" />
+            Capturar
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('observaciones')}
+            className={`py-2 px-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
+              tab === 'observaciones'
+                ? 'bg-orange-600 text-white'
+                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <ClipboardCheck className="w-3.5 h-3.5" />
+            Lista ({inspection.observaciones.length})
+          </button>
           <button
             type="button"
             onClick={() => setTab('datos')}
-            className={`py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+            className={`py-2 px-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
               tab === 'datos'
                 ? 'bg-orange-600 text-white'
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -257,20 +310,8 @@ export function InspectionEditor({
           </button>
           <button
             type="button"
-            onClick={() => setTab('observaciones')}
-            className={`py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
-              tab === 'observaciones'
-                ? 'bg-orange-600 text-white'
-                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            Hallazgos ({inspection.observaciones.length})
-          </button>
-          <button
-            type="button"
             onClick={() => setTab('participantes')}
-            className={`py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition ${
+            className={`py-2 px-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition ${
               tab === 'participantes'
                 ? 'bg-orange-600 text-white'
                 : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
@@ -283,6 +324,19 @@ export function InspectionEditor({
       </header>
 
       <main className="p-4 max-w-xl mx-auto space-y-4">
+        {tab === 'capturar' && (
+          <QuickCaptureView
+            inspection={inspection}
+            lugares={campLugares}
+            defaultEmpresa={config.defaultEmpresa}
+            onSelectLugar={(lugar) =>
+              onChange({ ...inspection, lugarActivo: lugar })
+            }
+            onCaptureObservation={handleCaptureObservation}
+            onUndoLast={handleUndoLast}
+          />
+        )}
+
         {tab === 'datos' && (
           <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 shadow-xs">
             <div className="grid grid-cols-2 gap-3">
@@ -444,9 +498,9 @@ export function InspectionEditor({
                   className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-xs space-y-2.5"
                 >
                   <div className="flex items-start gap-3">
-                    {obs.fotoAntes ? (
+                    {(obs.miniatura || obs.fotoMarcada || obs.fotoAntes) ? (
                       <img
-                        src={obs.fotoAntes.dataUrl}
+                        src={obs.miniatura || obs.fotoMarcada?.dataUrl || obs.fotoAntes?.dataUrl}
                         alt={`Hallazgo ${idx + 1}`}
                         className="w-20 h-20 rounded-xl object-cover border border-slate-200 shrink-0"
                       />

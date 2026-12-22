@@ -5,7 +5,7 @@ import type {
   RiskCatalogItem,
 } from '../types/inspection';
 
-export const APP_VERSION = 'v2.1.0-a';
+export const APP_VERSION = 'v2.2.0-b';
 
 export const DEFAULT_CAMP_LUGARES: string[] = [
   'Comedor',
