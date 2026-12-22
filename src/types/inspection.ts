@@ -92,11 +92,35 @@ export interface EmployerConfig {
   objetivoInspeccion: string;
 }
 
+export type AiProviderId = 'gemini';
+
+export interface AiConfig {
+  provider: AiProviderId;
+  apiKey: string;
+  model: string;
+}
+
+export interface AiAnalysisResult {
+  descripcion: string;
+  tipo: ObservationType;
+  riesgoAsociado: string;
+  accionCorrectiva: string;
+  plazoSugeridoDias: number;
+  gravedad: 'bajo' | 'medio' | 'alto';
+  lugarEspecifico: string;
+  empresa: string;
+  responsable: string;
+  revisar: boolean;
+  motivoRevision: string;
+  contradiccionNotaFoto: boolean;
+}
+
 export interface AppConfig {
   employer: EmployerConfig;
   riskCatalog: RiskCatalogItem[];
   customPlaces: string[];
   defaultResponsableInspeccion: string;
+  ai: AiConfig;
   customTemplateName?: string;
   customTemplateUpdatedAt?: number;
 }

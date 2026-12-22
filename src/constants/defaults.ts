@@ -65,4 +65,9 @@ export const DEFAULT_CONFIG: AppConfig = {
   riskCatalog: DEFAULT_RISK_CATALOG,
   customPlaces: [],
   defaultResponsableInspeccion: '',
+  ai: {
+    provider: 'gemini',
+    apiKey: '',
+    model: 'gemini-2.5-flash',
+  },
 };

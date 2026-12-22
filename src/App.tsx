@@ -205,6 +205,7 @@ export function App() {
         <InspectionEditor
           inspection={activeInspection}
           config={config}
+          isOnline={isOnline}
           exporting={exporting}
           onChange={handleUpdateInspection}
           onAddCustomPlace={handleAddCustomPlace}

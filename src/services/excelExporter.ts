@@ -116,11 +116,15 @@ function cloneRowWithNumber(templateRow: Element, newRowNum: number): Element {
   return cloned;
 }
 
-function shiftRowsDown(sheetData: Element, fromRow: number, delta: number) {
-  if (delta <= 0) return;
+function shiftRows(sheetData: Element, fromRow: number, delta: number) {
+  if (delta === 0) return;
   const rows = Array.from(sheetData.getElementsByTagNameNS(NS_MAIN, 'row'));
-  // Iterar de abajo hacia arriba para evitar colisiones
-  for (let i = rows.length - 1; i >= 0; i--) {
+  const indices =
+    delta > 0
+      ? rows.map((_, i) => rows.length - 1 - i)
+      : rows.map((_, i) => i);
+
+  for (const i of indices) {
     const rowEl = rows[i];
     const r = Number(rowEl.getAttribute('r'));
     if (r >= fromRow) {
@@ -291,15 +295,45 @@ export async function exportInspectionToXlsm(
   const sheetData = sheetDoc.getElementsByTagNameNS(NS_MAIN, 'sheetData')[0];
 
   const obsCount = inspection.observaciones.length;
-  const obsRowsTotal = Math.max(3, obsCount);
+  const obsRowsTotal = Math.max(1, obsCount);
   const deltaObs = obsRowsTotal - 3;
 
-  // Desplazar filas 18+ hacia abajo si hay más de 3 observaciones
-  if (deltaObs > 0) {
-    shiftRowsDown(sheetData, 18, deltaObs);
+  const mergeCellsEl = sheetDoc.getElementsByTagNameNS(NS_MAIN, 'mergeCells')[0];
+
+  if (deltaObs < 0) {
+    // Eliminar filas de observación sobrantes (ej. 16 y 17 si solo hay 1 observación)
+    const firstRemove = 15 + obsRowsTotal;
+    const rows = Array.from(sheetData.getElementsByTagNameNS(NS_MAIN, 'row'));
+    for (const rowEl of rows) {
+      const r = Number(rowEl.getAttribute('r'));
+      if (r >= firstRemove && r <= 17) {
+        sheetData.removeChild(rowEl);
+      }
+    }
+
+    if (mergeCellsEl) {
+      const merges = Array.from(mergeCellsEl.getElementsByTagNameNS(NS_MAIN, 'mergeCell'));
+      for (const m of merges) {
+        const ref = m.getAttribute('ref');
+        if (!ref) continue;
+        const startRow = parseCellRef(ref.split(':')[0]).row;
+        if (startRow >= firstRemove && startRow <= 17) {
+          mergeCellsEl.removeChild(m);
+        } else if (startRow >= 18) {
+          m.setAttribute('ref', shiftRangeRef(ref, 18, deltaObs));
+        }
+      }
+      mergeCellsEl.setAttribute(
+        'count',
+        String(mergeCellsEl.getElementsByTagNameNS(NS_MAIN, 'mergeCell').length)
+      );
+    }
+
+    shiftRows(sheetData, 18, deltaObs);
+  } else if (deltaObs > 0) {
+    shiftRows(sheetData, 18, deltaObs);
 
     // Desplazar merges desde fila 18 en adelante
-    const mergeCellsEl = sheetDoc.getElementsByTagNameNS(NS_MAIN, 'mergeCells')[0];
     if (mergeCellsEl) {
       const merges = Array.from(mergeCellsEl.getElementsByTagNameNS(NS_MAIN, 'mergeCell'));
       for (const m of merges) {
@@ -469,8 +503,8 @@ export async function exportInspectionToXlsm(
   ensureContentTypeExtension(ctDoc, 'jpeg', 'image/jpeg');
   ensureContentTypeExtension(ctDoc, 'png', 'image/png');
 
-  // Desplazar anclas existentes desde fila 17 (0-indexed = fila 18 Excel) si deltaObs > 0
-  if (deltaObs > 0) {
+  // Desplazar anclas existentes desde fila 17 (0-indexed = fila 18 Excel) si deltaObs !== 0
+  if (deltaObs !== 0) {
     const rowNodes = Array.from(drawingDoc.getElementsByTagNameNS(NS_XDR, 'row'));
     for (const rn of rowNodes) {
       const rVal = Number(rn.textContent);

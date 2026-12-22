@@ -11,11 +11,14 @@ import {
   Users,
   ClipboardCheck,
   FileText,
+  Sparkles,
 } from 'lucide-react';
-import { INSPECTION_TYPE_LABELS } from '../constants/defaults';
+import { DEFAULT_PLACES, INSPECTION_TYPE_LABELS } from '../constants/defaults';
+import { addDaysIso, getAiAdapter } from '../services/aiProvider';
 import type {
   AppConfig,
   Inspection,
+  InspectionStatus,
   InspectionTypeKey,
   Observation,
   Participant,
@@ -25,6 +28,7 @@ import { ObservationModal } from './ObservationModal';
 interface Props {
   inspection: Inspection;
   config: AppConfig;
+  isOnline: boolean;
   exporting: boolean;
   onChange: (updated: Inspection) => void;
   onAddCustomPlace: (place: string) => void;
@@ -34,9 +38,23 @@ interface Props {
 
 type Tab = 'datos' | 'observaciones' | 'participantes';
 
+function computeStatus(obsList: Observation[], current: InspectionStatus): InspectionStatus {
+  if (obsList.some((o) => o.aiStatus === 'pending' || o.aiStatus === 'error')) {
+    return 'Pendiente de IA';
+  }
+  if (
+    current !== 'Exportado' &&
+    obsList.some((o) => o.aiStatus === 'review' || o.aiStatus === 'done')
+  ) {
+    return 'Por revisar';
+  }
+  return current === 'Pendiente de IA' ? 'Borrador' : current;
+}
+
 export function InspectionEditor({
   inspection,
   config,
+  isOnline,
   exporting,
   onChange,
   onAddCustomPlace,
@@ -46,6 +64,11 @@ export function InspectionEditor({
   const [tab, setTab] = useState<Tab>('observaciones');
   const [editingObs, setEditingObs] = useState<Observation | null>(null);
   const [showNewObsModal, setShowNewObsModal] = useState(false);
+  const [interpreting, setInterpreting] = useState(false);
+
+  const pendingObs = inspection.observaciones.filter(
+    (o) => o.aiStatus === 'pending' || o.aiStatus === 'error'
+  );
 
   const toggleType = (key: InspectionTypeKey) => {
     onChange({
@@ -69,6 +92,7 @@ export function InspectionEditor({
     onChange({
       ...inspection,
       observaciones: nextObs,
+      status: computeStatus(nextObs, inspection.status),
     });
     setEditingObs(null);
     setShowNewObsModal(false);
@@ -76,10 +100,87 @@ export function InspectionEditor({
 
   const handleDeleteObservation = (id: string) => {
     if (!window.confirm('¿Eliminar esta observación?')) return;
+    const nextObs = inspection.observaciones.filter((o) => o.id !== id);
     onChange({
       ...inspection,
-      observaciones: inspection.observaciones.filter((o) => o.id !== id),
+      observaciones: nextObs,
+      status: computeStatus(nextObs, inspection.status),
     });
+  };
+
+  const handleInterpretPending = async () => {
+    if (!isOnline) {
+      alert('Aún no hay señal. Conéctate a internet para interpretar las pendientes.');
+      return;
+    }
+    if (!config.ai.apiKey.trim()) {
+      alert('Configura tu API key de IA en Configuración antes de interpretar.');
+      return;
+    }
+    setInterpreting(true);
+    const adapter = getAiAdapter(config.ai.provider);
+    const allPlaces = Array.from(new Set([...DEFAULT_PLACES, ...config.customPlaces]));
+    let currentList = [...inspection.observaciones];
+
+    for (let i = 0; i < currentList.length; i++) {
+      const obs = currentList[i];
+      if (obs.aiStatus !== 'pending' && obs.aiStatus !== 'error') continue;
+
+      try {
+        const res = await adapter.analyzeObservation(config.ai, {
+          image: obs.fotoAntes,
+          audio: obs.notaAudio,
+          noteText: obs.notaTexto,
+          riskCatalog: config.riskCatalog,
+          places: allPlaces,
+        });
+
+        const needsReview = res.revisar || res.contradiccionNotaFoto || !res.riesgoAsociado;
+        const msgs: string[] = [];
+        if (res.contradiccionNotaFoto) {
+          msgs.push('Aviso: la nota contradice la foto; prevaleció la nota.');
+        }
+        if (res.motivoRevision) {
+          msgs.push(res.motivoRevision);
+        } else if (!res.riesgoAsociado) {
+          msgs.push('Ningún riesgo del catálogo calzó; selecciona uno manualmente.');
+        }
+
+        currentList[i] = {
+          ...obs,
+          descripcion: res.descripcion || obs.descripcion,
+          tipo: res.tipo || obs.tipo,
+          riesgoAsociado: res.riesgoAsociado || obs.riesgoAsociado,
+          accionCorrectiva: res.accionCorrectiva || obs.accionCorrectiva,
+          plazoCierre:
+            res.plazoSugeridoDias > 0
+              ? addDaysIso(obs.fecha || inspection.fecha, res.plazoSugeridoDias)
+              : obs.plazoCierre,
+          lugarEspecifico: res.lugarEspecifico || obs.lugarEspecifico,
+          empresa: res.empresa || obs.empresa,
+          responsable: res.responsable || obs.responsable,
+          aiGravedad: res.gravedad,
+          aiStatus: needsReview ? 'review' : 'done',
+          aiMensaje: msgs.join(' ') || undefined,
+          updatedAt: Date.now(),
+        };
+      } catch (err) {
+        currentList[i] = {
+          ...obs,
+          aiStatus: 'error',
+          aiMensaje: err instanceof Error ? err.message : 'Error al interpretar con IA.',
+          updatedAt: Date.now(),
+        };
+      }
+
+      onChange({
+        ...inspection,
+        observaciones: [...currentList],
+        status: computeStatus(currentList, inspection.status),
+      });
+    }
+
+    setInterpreting(false);
   };
 
   const handleAddParticipant = () => {
@@ -318,6 +419,20 @@ export function InspectionEditor({
               Agregar Observación / Hallazgo
             </button>
 
+            {pendingObs.length > 0 && (
+              <button
+                type="button"
+                disabled={interpreting}
+                onClick={handleInterpretPending}
+                className="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold shadow-xs flex items-center justify-center gap-2 text-xs transition"
+              >
+                <Sparkles className="w-4 h-4 text-orange-400" />
+                {interpreting
+                  ? 'Interpretando observaciones pendientes...'
+                  : `Interpretar pendientes (${pendingObs.length})`}
+              </button>
+            )}
+
             {inspection.observaciones.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center text-sm text-slate-500">
                 No hay observaciones registradas aún. Toca el botón superior para tomar una foto o registrar un hallazgo.
@@ -346,17 +461,34 @@ export function InspectionEditor({
                         <span className="text-xs font-bold text-slate-500">
                           #{idx + 1} • {obs.lugarEspecifico || 'Sin lugar'}
                         </span>
-                        <span
-                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                            obs.estado === 'Cerrado'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : obs.estado === 'En proceso'
-                                ? 'bg-amber-100 text-amber-800'
-                                : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {obs.estado}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          {obs.aiStatus === 'pending' && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                              Pendiente IA
+                            </span>
+                          )}
+                          {obs.aiStatus === 'review' && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
+                              Revisar
+                            </span>
+                          )}
+                          {obs.aiStatus === 'error' && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
+                              Error IA
+                            </span>
+                          )}
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                              obs.estado === 'Cerrado'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : obs.estado === 'En proceso'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {obs.estado}
+                          </span>
+                        </div>
                       </div>
 
                       <p className="text-sm text-slate-900 font-medium line-clamp-2">
@@ -490,6 +622,8 @@ export function InspectionEditor({
           defaultFecha={inspection.fecha}
           riskCatalog={config.riskCatalog}
           customPlaces={config.customPlaces}
+          aiConfig={config.ai}
+          isOnline={isOnline}
           onSave={handleSaveObservation}
           onClose={() => {
             setShowNewObsModal(false);

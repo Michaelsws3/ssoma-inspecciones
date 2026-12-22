@@ -1,7 +1,20 @@
 import { useState, useRef } from 'react';
-import { Camera, Image as ImageIcon, X, Check, Trash2, Mic, Square } from 'lucide-react';
+import {
+  Camera,
+  Image as ImageIcon,
+  X,
+  Check,
+  Trash2,
+  Mic,
+  Square,
+  Sparkles,
+  AlertTriangle,
+  Clock,
+} from 'lucide-react';
 import { DEFAULT_PLACES } from '../constants/defaults';
+import { addDaysIso, getAiAdapter } from '../services/aiProvider';
 import type {
+  AiConfig,
   Observation,
   ObservationStatus,
   ObservationType,
@@ -15,6 +28,8 @@ interface Props {
   defaultFecha: string;
   riskCatalog: RiskCatalogItem[];
   customPlaces: string[];
+  aiConfig: AiConfig;
+  isOnline: boolean;
   onSave: (obs: Observation, newCustomPlace?: string) => void;
   onClose: () => void;
 }
@@ -24,6 +39,8 @@ export function ObservationModal({
   defaultFecha,
   riskCatalog,
   customPlaces,
+  aiConfig,
+  isOnline,
   onSave,
   onClose,
 }: Props) {
@@ -52,6 +69,13 @@ export function ObservationModal({
   const [notaAudio, setNotaAudio] = useState(initial?.notaAudio);
   const [fotoAntes, setFotoAntes] = useState<StoredImage | undefined>(initial?.fotoAntes);
   const [fotoDespues, setFotoDespues] = useState<StoredImage | undefined>(initial?.fotoDespues);
+
+  const [aiStatus, setAiStatus] = useState<Observation['aiStatus']>(initial?.aiStatus || 'none');
+  const [aiGravedad, setAiGravedad] = useState<Observation['aiGravedad']>(
+    initial?.aiGravedad || ''
+  );
+  const [aiMensaje, setAiMensaje] = useState<string>(initial?.aiMensaje || '');
+  const [analyzing, setAnalyzing] = useState(false);
 
   const [compressing, setCompressing] = useState<'antes' | 'despues' | null>(null);
   const [recording, setRecording] = useState(false);
@@ -115,6 +139,63 @@ export function ObservationModal({
     }
   };
 
+  const handleAnalyzeAi = async () => {
+    if (!isOnline) {
+      setAiStatus('pending');
+      setAiMensaje('Sin señal: marcada como Pendiente de IA para interpretar al volver la conexión.');
+      return;
+    }
+    setAnalyzing(true);
+    try {
+      const adapter = getAiAdapter(aiConfig.provider);
+      const res = await adapter.analyzeObservation(aiConfig, {
+        image: fotoAntes,
+        audio: notaAudio,
+        noteText: notaTexto,
+        riskCatalog,
+        places: allPlaces,
+      });
+
+      if (res.descripcion) setDescripcion(res.descripcion);
+      if (res.tipo) setTipo(res.tipo);
+      setRiesgoAsociado(res.riesgoAsociado || '');
+      if (res.accionCorrectiva) setAccionCorrectiva(res.accionCorrectiva);
+      if (res.plazoSugeridoDias > 0) {
+        setPlazoCierre(addDaysIso(fecha, res.plazoSugeridoDias));
+      }
+      if (res.lugarEspecifico) {
+        if (allPlaces.includes(res.lugarEspecifico)) {
+          setLugarSelect(res.lugarEspecifico);
+        } else {
+          setLugarSelect('__OTRO__');
+          setLugarManual(res.lugarEspecifico);
+        }
+      }
+      if (res.empresa) setEmpresa(res.empresa);
+      if (res.responsable) setResponsable(res.responsable);
+
+      setAiGravedad(res.gravedad);
+      const needsReview = res.revisar || res.contradiccionNotaFoto || !res.riesgoAsociado;
+      setAiStatus(needsReview ? 'review' : 'done');
+
+      const msgs: string[] = [];
+      if (res.contradiccionNotaFoto) {
+        msgs.push('Aviso: la nota contradice la foto; prevaleció la nota.');
+      }
+      if (res.motivoRevision) {
+        msgs.push(res.motivoRevision);
+      } else if (!res.riesgoAsociado) {
+        msgs.push('Ningún riesgo del catálogo calzó exactamente; selecciona uno manualmente.');
+      }
+      setAiMensaje(msgs.join(' '));
+    } catch (err) {
+      setAiStatus('error');
+      setAiMensaje(err instanceof Error ? err.message : 'Error al analizar con IA.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
   const handleSave = () => {
     const lugarFinal =
       lugarSelect === '__OTRO__' ? lugarManual.trim() : lugarSelect.trim();
@@ -136,9 +217,9 @@ export function ObservationModal({
       notaAudio,
       fotoAntes,
       fotoDespues,
-      aiStatus: initial?.aiStatus || 'none',
-      aiGravedad: initial?.aiGravedad || '',
-      aiMensaje: initial?.aiMensaje,
+      aiStatus,
+      aiGravedad,
+      aiMensaje: aiMensaje || undefined,
       createdAt: initial?.createdAt || now,
       updatedAt: now,
     };
@@ -256,6 +337,60 @@ export function ObservationModal({
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
+              </div>
+            )}
+          </div>
+
+          {/* Acción de IA */}
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={analyzing}
+                onClick={handleAnalyzeAi}
+                className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-4 h-4 text-orange-400" />
+                {analyzing
+                  ? 'Analizando...'
+                  : isOnline
+                    ? 'Analizar con IA'
+                    : 'Marcar Pendiente de IA'}
+              </button>
+              {aiStatus !== 'pending' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAiStatus('pending');
+                    setAiMensaje('Marcada como Pendiente de IA.');
+                  }}
+                  className="py-2.5 px-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                >
+                  <Clock className="w-3.5 h-3.5" />
+                  Para después
+                </button>
+              )}
+            </div>
+
+            {aiGravedad && (
+              <div className="text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 inline-block">
+                Gravedad sugerida (uso interno):{' '}
+                <span className="uppercase">{aiGravedad}</span>
+              </div>
+            )}
+
+            {aiMensaje && (
+              <div
+                className={`rounded-xl px-3 py-2 text-xs flex items-start gap-2 border ${
+                  aiStatus === 'error'
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : aiStatus === 'review'
+                      ? 'bg-amber-50 border-amber-300 text-amber-900'
+                      : 'bg-blue-50 border-blue-200 text-blue-800'
+                }`}
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{aiMensaje}</span>
               </div>
             )}
           </div>

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { ArrowLeft, Plus, RotateCcw, Upload, Check, Trash2 } from 'lucide-react';
+import { ArrowLeft, Plus, RotateCcw, Upload, Check, Trash2, Sparkles, Eye, EyeOff } from 'lucide-react';
 import { DEFAULT_CONFIG, DEFAULT_RISK_CATALOG } from '../constants/defaults';
-import type { AppConfig, RiskCatalogItem } from '../types/inspection';
+import { getAiAdapter, listAiProviders } from '../services/aiProvider';
+import type { AiProviderId, AppConfig, RiskCatalogItem } from '../types/inspection';
 
 interface Props {
   config: AppConfig;
@@ -23,6 +24,20 @@ export function SettingsView({
   const [newRiskCat, setNewRiskCat] =
     useState<RiskCatalogItem['categoria']>('Seguridad y salud');
   const [savedMsg, setSavedMsg] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [testingAi, setTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const providers = listAiProviders();
+  const activeAdapter = getAiAdapter(draft.ai.provider);
+
+  const handleTestAi = async () => {
+    setTestingAi(true);
+    setAiTestResult(null);
+    const res = await activeAdapter.testConnection(draft.ai);
+    setAiTestResult(res);
+    setTestingAi(false);
+  };
 
   const handleSave = () => {
     onSaveConfig(draft);
@@ -200,6 +215,119 @@ export function SettingsView({
           >
             Restaurar datos del empleador originales
           </button>
+        </section>
+
+        {/* Inteligencia Artificial */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-orange-600" />
+            <h2 className="text-sm font-bold text-slate-900">
+              Inteligencia Artificial (SSOMA)
+            </h2>
+          </div>
+          <p className="text-xs text-slate-500">
+            Tu API key se guarda únicamente en este dispositivo. Nunca se envía a ningún servidor propio.
+          </p>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Proveedor
+              </label>
+              <select
+                value={draft.ai.provider}
+                onChange={(e) => {
+                  const p = e.target.value as AiProviderId;
+                  const adapter = getAiAdapter(p);
+                  setDraft({
+                    ...draft,
+                    ai: { ...draft.ai, provider: p, model: adapter.defaultModel },
+                  });
+                }}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {providers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Modelo
+              </label>
+              <input
+                type="text"
+                list="ai-models-list"
+                value={draft.ai.model}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    ai: { ...draft.ai, model: e.target.value },
+                  })
+                }
+                placeholder={activeAdapter.defaultModel}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+              <datalist id="ai-models-list">
+                {activeAdapter.suggestedModels.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              API Key
+            </label>
+            <div className="flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={draft.ai.apiKey}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      ai: { ...draft.ai, apiKey: e.target.value },
+                    })
+                  }
+                  placeholder="AIza..."
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-slate-300 pl-3 pr-10 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKey(!showKey)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  aria-label="Mostrar u ocultar clave"
+                >
+                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={testingAi}
+                onClick={handleTestAi}
+                className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-semibold shrink-0"
+              >
+                {testingAi ? 'Probando...' : 'Probar conexión'}
+              </button>
+            </div>
+          </div>
+
+          {aiTestResult && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs font-medium border ${
+                aiTestResult.ok
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}
+            >
+              {aiTestResult.message}
+            </div>
+          )}
         </section>
 
         {/* Plantilla Excel */}

@@ -82,6 +82,10 @@ export async function getConfig(): Promise<AppConfig> {
       ...DEFAULT_CONFIG.employer,
       ...(stored.employer || {}),
     },
+    ai: {
+      ...DEFAULT_CONFIG.ai,
+      ...(stored.ai || {}),
+    },
     riskCatalog: stored.riskCatalog?.length ? stored.riskCatalog : DEFAULT_CONFIG.riskCatalog,
     customPlaces: stored.customPlaces || [],
   };
