@@ -14,9 +14,10 @@ import {
   Sparkles,
   Camera,
 } from 'lucide-react';
-import { DEFAULT_PLACES, INSPECTION_TYPE_LABELS } from '../constants/defaults';
-import { addDaysIso, getAiAdapter } from '../services/aiProvider';
+import { INSPECTION_TYPE_LABELS } from '../constants/defaults';
+import { processPendingObservationsQueue, type QueueProgress } from '../services/aiQueue';
 import type {
+  AiCorrectionExample,
   AppConfig,
   Inspection,
   InspectionStatus,
@@ -67,6 +68,7 @@ export function InspectionEditor({
   const [editingObs, setEditingObs] = useState<Observation | null>(null);
   const [showNewObsModal, setShowNewObsModal] = useState(false);
   const [interpreting, setInterpreting] = useState(false);
+  const [queueProgress, setQueueProgress] = useState<QueueProgress | null>(null);
 
   const campConfig =
     config.campamentos.find((c) => c.nombre === inspection.campamento) ||
@@ -108,7 +110,11 @@ export function InspectionEditor({
     });
   };
 
-  const handleSaveObservation = (obs: Observation, newCustomPlace?: string) => {
+  const handleSaveObservation = (
+    obs: Observation,
+    newCustomPlace?: string,
+    newCorrections?: AiCorrectionExample[]
+  ) => {
     if (newCustomPlace) {
       onAddCustomPlace(newCustomPlace);
     }
@@ -117,9 +123,14 @@ export function InspectionEditor({
       ? inspection.observaciones.map((o) => (o.id === obs.id ? obs : o))
       : [...inspection.observaciones, obs];
 
+    const nextCorrections = newCorrections?.length
+      ? [...(inspection.recentCorrections || []), ...newCorrections].slice(-5)
+      : inspection.recentCorrections;
+
     onChange({
       ...inspection,
       observaciones: nextObs,
+      recentCorrections: nextCorrections,
       status: computeStatus(nextObs, inspection.status),
     });
     setEditingObs(null);
@@ -146,69 +157,19 @@ export function InspectionEditor({
       return;
     }
     setInterpreting(true);
-    const adapter = getAiAdapter(config.ai.provider);
-    const allPlaces = Array.from(new Set([...DEFAULT_PLACES, ...config.customPlaces]));
-    let currentList = [...inspection.observaciones];
-
-    for (let i = 0; i < currentList.length; i++) {
-      const obs = currentList[i];
-      if (obs.aiStatus !== 'pending' && obs.aiStatus !== 'error') continue;
-
-      try {
-        const res = await adapter.analyzeObservation(config.ai, {
-          image: obs.fotoAntes,
-          audio: obs.notaAudio,
-          noteText: obs.notaTexto,
-          riskCatalog: config.riskCatalog,
-          places: allPlaces,
-        });
-
-        const needsReview = res.revisar || res.contradiccionNotaFoto || !res.riesgoAsociado;
-        const msgs: string[] = [];
-        if (res.contradiccionNotaFoto) {
-          msgs.push('Aviso: la nota contradice la foto; prevaleció la nota.');
-        }
-        if (res.motivoRevision) {
-          msgs.push(res.motivoRevision);
-        } else if (!res.riesgoAsociado) {
-          msgs.push('Ningún riesgo del catálogo calzó; selecciona uno manualmente.');
-        }
-
-        currentList[i] = {
-          ...obs,
-          descripcion: res.descripcion || obs.descripcion,
-          tipo: res.tipo || obs.tipo,
-          riesgoAsociado: res.riesgoAsociado || obs.riesgoAsociado,
-          accionCorrectiva: res.accionCorrectiva || obs.accionCorrectiva,
-          plazoCierre:
-            res.plazoSugeridoDias > 0
-              ? addDaysIso(obs.fecha || inspection.fecha, res.plazoSugeridoDias)
-              : obs.plazoCierre,
-          lugarEspecifico: res.lugarEspecifico || obs.lugarEspecifico,
-          empresa: res.empresa || obs.empresa,
-          responsable: res.responsable || obs.responsable,
-          aiGravedad: res.gravedad,
-          aiStatus: needsReview ? 'review' : 'done',
-          aiMensaje: msgs.join(' ') || undefined,
-          updatedAt: Date.now(),
-        };
-      } catch (err) {
-        currentList[i] = {
-          ...obs,
-          aiStatus: 'error',
-          aiMensaje: err instanceof Error ? err.message : 'Error al interpretar con IA.',
-          updatedAt: Date.now(),
-        };
-      }
-
-      onChange({
-        ...inspection,
-        observaciones: [...currentList],
-        status: computeStatus(currentList, inspection.status),
+    setQueueProgress(null);
+    try {
+      await processPendingObservationsQueue({
+        inspection,
+        config,
+        campLugares: Array.from(new Set([...campLugares, ...config.customPlaces])),
+        onProgress: (p) => setQueueProgress(p),
+        onSaveStep: (updated) => onChange(updated),
       });
+    } finally {
+      setInterpreting(false);
+      setQueueProgress(null);
     }
-
-    setInterpreting(false);
   };
 
   const handleAddParticipant = () => {
@@ -474,17 +435,29 @@ export function InspectionEditor({
             </button>
 
             {pendingObs.length > 0 && (
-              <button
-                type="button"
-                disabled={interpreting}
-                onClick={handleInterpretPending}
-                className="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold shadow-xs flex items-center justify-center gap-2 text-xs transition"
-              >
-                <Sparkles className="w-4 h-4 text-orange-400" />
-                {interpreting
-                  ? 'Interpretando observaciones pendientes...'
-                  : `Interpretar pendientes (${pendingObs.length})`}
-              </button>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={interpreting}
+                  onClick={handleInterpretPending}
+                  className="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold shadow-xs flex items-center justify-center gap-2 text-xs transition"
+                >
+                  <Sparkles className="w-4 h-4 text-orange-400" />
+                  {interpreting
+                    ? queueProgress?.statusText || 'Interpretando pendientes...'
+                    : `Interpretar pendientes (${pendingObs.length})`}
+                </button>
+                {interpreting && queueProgress && (
+                  <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-orange-600 h-2 transition-all duration-300"
+                      style={{
+                        width: `${Math.round((queueProgress.current / queueProgress.total) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
             )}
 
             {inspection.observaciones.length === 0 ? (
@@ -674,8 +647,11 @@ export function InspectionEditor({
         <ObservationModal
           initial={editingObs || undefined}
           defaultFecha={inspection.fecha}
+          campamento={inspection.campamento}
+          campLugares={campLugares}
           riskCatalog={config.riskCatalog}
           customPlaces={config.customPlaces}
+          recentCorrections={inspection.recentCorrections}
           aiConfig={config.ai}
           isOnline={isOnline}
           onSave={handleSaveObservation}

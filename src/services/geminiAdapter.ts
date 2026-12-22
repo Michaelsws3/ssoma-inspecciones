@@ -1,5 +1,10 @@
 import type { AiAnalysisResult, AiConfig } from '../types/inspection';
-import { buildSsomaPrompt, type AiAnalyzeInput, type AiProviderAdapter } from './aiProvider';
+import {
+  buildSsomaPrompt,
+  validateAiResultAgainstCatalog,
+  type AiAnalyzeInput,
+  type AiProviderAdapter,
+} from './aiProvider';
 
 function extractBase64AndMime(dataUrl: string, fallbackMime: string) {
   const m = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
@@ -139,6 +144,6 @@ export const geminiAdapter: AiProviderAdapter = {
       throw new Error('Gemini no devolvió contenido en la respuesta.');
     }
 
-    return parseJsonResponse(rawText);
+    return validateAiResultAgainstCatalog(parseJsonResponse(rawText), input);
   },
 };

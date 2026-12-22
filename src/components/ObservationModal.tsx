@@ -11,10 +11,10 @@ import {
   AlertTriangle,
   Clock,
 } from 'lucide-react';
-import { DEFAULT_PLACES } from '../constants/defaults';
 import { addDaysIso, getAiAdapter } from '../services/aiProvider';
 import type {
   AiConfig,
+  AiCorrectionExample,
   Observation,
   ObservationStatus,
   ObservationType,
@@ -26,25 +26,35 @@ import { compressImageFile } from '../utils/image';
 interface Props {
   initial?: Observation;
   defaultFecha: string;
+  campamento: string;
+  campLugares: string[];
   riskCatalog: RiskCatalogItem[];
   customPlaces: string[];
+  recentCorrections?: AiCorrectionExample[];
   aiConfig: AiConfig;
   isOnline: boolean;
-  onSave: (obs: Observation, newCustomPlace?: string) => void;
+  onSave: (
+    obs: Observation,
+    newCustomPlace?: string,
+    newCorrections?: AiCorrectionExample[]
+  ) => void;
   onClose: () => void;
 }
 
 export function ObservationModal({
   initial,
   defaultFecha,
+  campamento,
+  campLugares,
   riskCatalog,
   customPlaces,
+  recentCorrections,
   aiConfig,
   isOnline,
   onSave,
   onClose,
 }: Props) {
-  const allPlaces = Array.from(new Set([...DEFAULT_PLACES, ...customPlaces]));
+  const allPlaces = Array.from(new Set([...campLugares, ...customPlaces]));
   const initialIsCustom =
     Boolean(initial?.lugarEspecifico) && !allPlaces.includes(initial!.lugarEspecifico);
 
@@ -149,11 +159,16 @@ export function ObservationModal({
     try {
       const adapter = getAiAdapter(aiConfig.provider);
       const res = await adapter.analyzeObservation(aiConfig, {
-        image: fotoAntes,
+        image: initial?.fotoOriginal || fotoAntes,
         audio: notaAudio,
         noteText: notaTexto,
+        campamento,
+        lugarFijado:
+          initial?.lugarFijado ||
+          (lugarSelect === '__OTRO__' ? lugarManual.trim() : lugarSelect.trim()),
         riskCatalog,
         places: allPlaces,
+        recentCorrections,
       });
 
       if (res.descripcion) setDescripcion(res.descripcion);
@@ -200,13 +215,44 @@ export function ObservationModal({
     const lugarFinal =
       lugarSelect === '__OTRO__' ? lugarManual.trim() : lugarSelect.trim();
 
+    // Detectar correcciones del usuario respecto a lo que propuso la IA
+    const newCorrections: AiCorrectionExample[] = [];
+    if (initial && (initial.aiStatus === 'done' || initial.aiStatus === 'review')) {
+      if (initial.tipo && tipo && initial.tipo !== tipo) {
+        newCorrections.push({
+          campo: 'tipo',
+          propuesto: initial.tipo,
+          corregido: tipo,
+          nota: notaTexto.trim() || undefined,
+        });
+      }
+      if (initial.riesgoAsociado !== riesgoAsociado && riesgoAsociado) {
+        newCorrections.push({
+          campo: 'riesgoAsociado',
+          propuesto: initial.riesgoAsociado || '(vacío)',
+          corregido: riesgoAsociado,
+          nota: notaTexto.trim() || undefined,
+        });
+      }
+      if (initial.lugarEspecifico && lugarFinal && initial.lugarEspecifico !== lugarFinal) {
+        newCorrections.push({
+          campo: 'lugarEspecifico',
+          propuesto: initial.lugarEspecifico,
+          corregido: lugarFinal,
+          nota: notaTexto.trim() || undefined,
+        });
+      }
+    }
+
     const now = Date.now();
     const obs: Observation = {
       id: initial?.id || crypto.randomUUID(),
       numero: initial?.numero || 1,
       fecha,
+      hora: initial?.hora,
       empresa: empresa.trim(),
       lugarEspecifico: lugarFinal,
+      lugarFijado: initial?.lugarFijado || lugarFinal,
       descripcion: descripcion.trim(),
       tipo,
       riesgoAsociado,
@@ -215,11 +261,19 @@ export function ObservationModal({
       responsable: responsable.trim(),
       estado,
       workflowStatus:
-        initial?.workflowStatus ||
-        (aiStatus === 'done' || aiStatus === 'review' ? 'Por revisar' : 'Capturada'),
+        initial?.workflowStatus === 'Aprobada'
+          ? 'Aprobada'
+          : aiStatus === 'done' || aiStatus === 'review'
+            ? 'Por revisar'
+            : initial?.workflowStatus || 'Capturada',
       notaTexto: notaTexto.trim(),
       notaAudio,
       fotoAntes,
+      fotoOriginal: initial?.fotoOriginal || fotoAntes,
+      fotoMarcada: initial?.fotoMarcada || fotoAntes,
+      miniatura: initial?.miniatura,
+      sinMarcaOriginal: initial?.sinMarcaOriginal,
+      gps: initial?.gps,
       fotoDespues,
       aiStatus,
       aiGravedad,
@@ -228,7 +282,11 @@ export function ObservationModal({
       updatedAt: now,
     };
 
-    onSave(obs, lugarSelect === '__OTRO__' && saveNewPlace && lugarFinal ? lugarFinal : undefined);
+    onSave(
+      obs,
+      lugarSelect === '__OTRO__' && saveNewPlace && lugarFinal ? lugarFinal : undefined,
+      newCorrections.length ? newCorrections : undefined
+    );
   };
 
   return (
