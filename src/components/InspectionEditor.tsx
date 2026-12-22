@@ -13,6 +13,11 @@ import {
   FileText,
   Sparkles,
   Camera,
+  PenTool,
+  Upload,
+  ArrowRightLeft,
+  Check,
+  AlertTriangle,
 } from 'lucide-react';
 import { INSPECTION_TYPE_LABELS } from '../constants/defaults';
 import { processPendingObservationsQueue, type QueueProgress } from '../services/aiQueue';
@@ -24,17 +29,23 @@ import type {
   InspectionTypeKey,
   Observation,
   Participant,
+  SavedSignature,
+  StoredImage,
 } from '../types/inspection';
+import { convertSignatureToTransparentPng } from '../utils/image';
 import { ObservationModal } from './ObservationModal';
 import { QuickCaptureView } from './QuickCaptureView';
+import { SignaturePadModal } from './SignaturePadModal';
 
 interface Props {
   inspection: Inspection;
+  otherNotebooks: { id: string; nombre: string; campamento: string }[];
   config: AppConfig;
   isOnline: boolean;
   exporting: boolean;
   onChange: (updated: Inspection) => void;
   onAddCustomPlace: (place: string) => void;
+  onMoveObservation: (obsId: string, targetNotebookId: string) => void;
   onExport: (share: boolean) => void;
   onBack: () => void;
 }
@@ -56,11 +67,13 @@ function computeStatus(obsList: Observation[], current: InspectionStatus): Inspe
 
 export function InspectionEditor({
   inspection,
+  otherNotebooks,
   config,
   isOnline,
   exporting,
   onChange,
   onAddCustomPlace,
+  onMoveObservation,
   onExport,
   onBack,
 }: Props) {
@@ -69,6 +82,12 @@ export function InspectionEditor({
   const [showNewObsModal, setShowNewObsModal] = useState(false);
   const [interpreting, setInterpreting] = useState(false);
   const [queueProgress, setQueueProgress] = useState<QueueProgress | null>(null);
+  const [signingParticipantId, setSigningParticipantId] = useState<string | null>(null);
+  const [movingObsId, setMovingObsId] = useState<string | null>(null);
+  const [validationModal, setValidationModal] = useState<{
+    issues: { label: string; missing: string[] }[];
+    share: boolean;
+  } | null>(null);
 
   const campConfig =
     config.campamentos.find((c) => c.nombre === inspection.campamento) ||
@@ -198,6 +217,77 @@ export function InspectionEditor({
       ...inspection,
       participantes: inspection.participantes.filter((p) => p.id !== id),
     });
+  };
+
+  const handleUpdateSignature = (id: string, firma?: StoredImage) => {
+    onChange({
+      ...inspection,
+      participantes: inspection.participantes.map((p) =>
+        p.id === id ? { ...p, firma } : p
+      ),
+    });
+  };
+
+  const handleAddSavedSignature = (sig: SavedSignature) => {
+    onChange({
+      ...inspection,
+      participantes: [
+        ...inspection.participantes,
+        {
+          id: crypto.randomUUID(),
+          nombres: sig.nombre,
+          cargo: sig.cargo,
+          firma: sig.firma,
+        },
+      ],
+    });
+  };
+
+  const handleQuickApprove = (obs: Observation) => {
+    const missing: string[] = [];
+    if (!obs.lugarEspecifico.trim()) missing.push('Lugar');
+    if (!obs.descripcion.trim()) missing.push('Descripción');
+    if (!obs.tipo) missing.push('Tipo');
+    if (!obs.riesgoAsociado.trim()) missing.push('Riesgo');
+    if (!obs.accionCorrectiva.trim()) missing.push('Acción correctiva');
+
+    if (missing.length > 0) {
+      setEditingObs(obs);
+      return;
+    }
+
+    const nextObs = inspection.observaciones.map((o) =>
+      o.id === obs.id ? { ...o, workflowStatus: 'Aprobada' as const, updatedAt: Date.now() } : o
+    );
+    onChange({
+      ...inspection,
+      observaciones: nextObs,
+    });
+  };
+
+  const handleRequestExport = (share: boolean) => {
+    const issues: { label: string; missing: string[] }[] = [];
+    inspection.observaciones.forEach((obs, idx) => {
+      const m: string[] = [];
+      if (!obs.lugarEspecifico.trim()) m.push('Lugar');
+      if (!obs.descripcion.trim()) m.push('Descripción');
+      if (!obs.tipo) m.push('Tipo');
+      if (!obs.riesgoAsociado.trim()) m.push('Riesgo');
+      if (!obs.accionCorrectiva.trim()) m.push('Acción correctiva');
+      if (obs.workflowStatus !== 'Aprobada') m.push('Sin aprobar');
+      if (m.length > 0) {
+        issues.push({
+          label: `Obs. ${String(obs.numero || idx + 1).padStart(2, '0')}`,
+          missing: m,
+        });
+      }
+    });
+
+    if (issues.length > 0) {
+      setValidationModal({ issues, share });
+      return;
+    }
+    onExport(share);
   };
 
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -484,33 +574,32 @@ export function InspectionEditor({
                     )}
 
                     <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
                         <span className="text-xs font-bold text-slate-500">
-                          #{idx + 1} • {obs.lugarEspecifico || 'Sin lugar'}
+                          Obs. {String(obs.numero || idx + 1).padStart(2, '0')} •{' '}
+                          {obs.lugarEspecifico || 'Sin lugar'}
                         </span>
-                        <div className="flex items-center gap-1">
-                          {obs.aiStatus === 'pending' && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                              Pendiente IA
-                            </span>
-                          )}
-                          {obs.aiStatus === 'review' && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                              Revisar
-                            </span>
-                          )}
-                          {obs.aiStatus === 'error' && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">
-                              Error IA
-                            </span>
-                          )}
+                        <div className="flex items-center gap-1 flex-wrap">
                           <span
-                            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                              obs.estado === 'Cerrado'
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              obs.workflowStatus === 'Aprobada'
                                 ? 'bg-emerald-100 text-emerald-800'
+                                : obs.workflowStatus === 'Interpretando'
+                                  ? 'bg-purple-100 text-purple-800 animate-pulse'
+                                  : obs.workflowStatus === 'Por revisar'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {obs.workflowStatus || 'Capturada'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                              obs.estado === 'Cerrado'
+                                ? 'bg-emerald-50 text-emerald-700'
                                 : obs.estado === 'En proceso'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : 'bg-rose-100 text-rose-800'
+                                  ? 'bg-amber-50 text-amber-700'
+                                  : 'bg-rose-50 text-rose-700'
                             }`}
                           >
                             {obs.estado}
@@ -522,9 +611,10 @@ export function InspectionEditor({
                         {obs.descripcion || obs.notaTexto || 'Sin descripción aún'}
                       </p>
 
-                      {obs.riesgoAsociado && (
-                        <p className="text-xs text-slate-600 truncate">
-                          Riesgo: {obs.riesgoAsociado}
+                      {(obs.tipo || obs.riesgoAsociado) && (
+                        <p className="text-[11px] text-slate-600 truncate">
+                          {obs.tipo ? `${obs.tipo} • ` : ''}
+                          {obs.riesgoAsociado}
                         </p>
                       )}
 
@@ -542,22 +632,57 @@ export function InspectionEditor({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => setEditingObs(obs)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1.5"
+                  {(obs.aiStatus === 'review' || obs.aiStatus === 'error' || obs.aiMensaje) && (
+                    <div
+                      className={`rounded-xl px-3 py-2 text-xs flex items-start gap-2 border ${
+                        obs.aiStatus === 'error'
+                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                          : 'bg-amber-50 border-amber-300 text-amber-900'
+                      }`}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Editar / Foto después
-                    </button>
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{obs.aiMensaje || 'Requiere revisión manual.'}</span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100 flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingObs(obs)}
+                        className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center gap-1"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Editar
+                      </button>
+                      {obs.workflowStatus !== 'Aprobada' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickApprove(obs)}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          Aprobar
+                        </button>
+                      )}
+                      {otherNotebooks.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setMovingObsId(obs.id)}
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          Mover
+                        </button>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => handleDeleteObservation(obs.id)}
-                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold flex items-center gap-1"
+                      className="p-1.5 rounded-xl text-rose-600 hover:bg-rose-50"
+                      aria-label="Eliminar"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Eliminar
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -568,9 +693,26 @@ export function InspectionEditor({
 
         {tab === 'participantes' && (
           <div className="space-y-3">
-            <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs text-blue-900">
-              Registra aquí a los participantes de la inspección (la plantilla incluye 6 espacios; si agregas más, se añadirán filas automáticamente). Las firmas en pantalla se habilitarán en la Etapa 3.
-            </div>
+            {config.savedSignatures.length > 0 && (
+              <div className="bg-white border border-slate-200 rounded-2xl p-3 space-y-2">
+                <p className="text-[11px] font-bold uppercase text-slate-500">
+                  Agregar rápido desde firmas guardadas
+                </p>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {config.savedSignatures.map((sig) => (
+                    <button
+                      key={sig.id}
+                      type="button"
+                      onClick={() => handleAddSavedSignature(sig)}
+                      className="px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-orange-600" />
+                      {sig.nombre}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <button
               type="button"
@@ -611,6 +753,50 @@ export function InspectionEditor({
                   placeholder="Cargo"
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
                 />
+
+                {p.firma ? (
+                  <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl p-2">
+                    <img
+                      src={p.firma.dataUrl}
+                      alt={`Firma ${p.nombres}`}
+                      className="h-12 max-w-[180px] object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateSignature(p.id, undefined)}
+                      className="text-xs text-rose-600 font-semibold px-2 py-1"
+                    >
+                      Quitar firma
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSigningParticipantId(p.id)}
+                      className="py-2 px-3 rounded-xl border border-orange-300 bg-orange-50 text-orange-900 text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <PenTool className="w-3.5 h-3.5" />
+                      Firmar en pantalla
+                    </button>
+                    <label className="py-2 px-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      Subir firma PNG
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          const png = await convertSignatureToTransparentPng(file);
+                          handleUpdateSignature(p.id, png);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -623,7 +809,7 @@ export function InspectionEditor({
           <button
             type="button"
             disabled={exporting}
-            onClick={() => onExport(false)}
+            onClick={() => handleRequestExport(false)}
             className="flex-1 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm"
           >
             <Download className="w-4 h-4" />
@@ -633,7 +819,7 @@ export function InspectionEditor({
             <button
               type="button"
               disabled={exporting}
-              onClick={() => onExport(true)}
+              onClick={() => handleRequestExport(true)}
               className="py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-sm"
             >
               <Share2 className="w-4 h-4" />
@@ -660,6 +846,96 @@ export function InspectionEditor({
             setEditingObs(null);
           }}
         />
+      )}
+
+      {signingParticipantId && (
+        <SignaturePadModal
+          onSave={(firma) => {
+            handleUpdateSignature(signingParticipantId, firma);
+            setSigningParticipantId(null);
+          }}
+          onClose={() => setSigningParticipantId(null)}
+        />
+      )}
+
+      {movingObsId && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl p-4 space-y-3 shadow-2xl">
+            <h3 className="font-bold text-slate-900 text-sm">
+              Mover observación a otro cuaderno
+            </h3>
+            <div className="space-y-2 max-h-64 overflow-y-auto">
+              {otherNotebooks.map((nb) => (
+                <button
+                  key={nb.id}
+                  type="button"
+                  onClick={() => {
+                    onMoveObservation(movingObsId, nb.id);
+                    setMovingObsId(null);
+                  }}
+                  className="w-full text-left px-3.5 py-3 rounded-xl border border-slate-200 hover:bg-orange-50 hover:border-orange-300 flex items-center justify-between text-xs font-semibold"
+                >
+                  <span>{nb.nombre}</span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                    {nb.campamento}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setMovingObsId(null)}
+              className="w-full py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700"
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {validationModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/65 flex items-end sm:items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-3xl p-4 space-y-3 shadow-2xl">
+            <div className="flex items-center gap-2 text-amber-700">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h3 className="font-bold text-sm">Faltan datos o aprobar observaciones</h3>
+            </div>
+            <div className="max-h-56 overflow-y-auto space-y-1.5 text-xs">
+              {validationModal.issues.map((it) => (
+                <div
+                  key={it.label}
+                  className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"
+                >
+                  <span className="font-bold text-amber-950">{it.label}: </span>
+                  <span className="text-amber-900">{it.missing.join(', ')}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setValidationModal(null);
+                  setTab('observaciones');
+                }}
+                className="flex-1 py-3 rounded-xl bg-slate-900 text-white text-xs font-bold"
+              >
+                Revisar faltantes
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const share = validationModal.share;
+                  setValidationModal(null);
+                  onExport(share);
+                }}
+                className="py-3 px-3 rounded-xl border border-amber-400 bg-amber-50 text-amber-900 text-xs font-bold"
+              >
+                Exportar de todos modos
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -211,7 +211,7 @@ export function ObservationModal({
     }
   };
 
-  const handleSave = () => {
+  const handleSave = (approve = false) => {
     const lugarFinal =
       lugarSelect === '__OTRO__' ? lugarManual.trim() : lugarSelect.trim();
 
@@ -260,8 +260,9 @@ export function ObservationModal({
       plazoCierre: plazoCierre.trim(),
       responsable: responsable.trim(),
       estado,
-      workflowStatus:
-        initial?.workflowStatus === 'Aprobada'
+      workflowStatus: approve
+        ? 'Aprobada'
+        : initial?.workflowStatus === 'Aprobada'
           ? 'Aprobada'
           : aiStatus === 'done' || aiStatus === 'review'
             ? 'Por revisar'
@@ -681,21 +682,28 @@ export function ObservationModal({
           </div>
         </div>
 
-        <div className="p-4 border-t border-slate-200 bg-slate-50 flex gap-3">
+        <div className="p-4 border-t border-slate-200 bg-slate-50 flex gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="flex-1 py-3 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold text-sm"
+            className="py-3 px-4 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold text-xs"
           >
             Cancelar
           </button>
           <button
             type="button"
-            onClick={handleSave}
-            className="flex-1 py-3 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-semibold text-sm flex items-center justify-center gap-2"
+            onClick={() => handleSave(false)}
+            className="flex-1 py-3 px-3 rounded-xl border border-orange-600 bg-white text-orange-700 font-semibold text-xs"
+          >
+            Guardar
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSave(true)}
+            className="flex-1 py-3 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5"
           >
             <Check className="w-4 h-4" />
-            Guardar
+            Aprobar
           </button>
         </div>
       </div>

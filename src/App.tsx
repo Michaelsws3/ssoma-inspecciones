@@ -179,11 +179,72 @@ export function App() {
     alert('Se restauró la plantilla oficial integrada.');
   };
 
+  const handleMoveObservation = async (obsId: string, targetNotebookId: string) => {
+    if (!activeInspection) return;
+    const obsToMove = activeInspection.observaciones.find((o) => o.id === obsId);
+    const targetNb = inspections.find((i) => i.id === targetNotebookId);
+    if (!obsToMove || !targetNb) return;
+
+    const now = Date.now();
+    const movedObs = {
+      ...obsToMove,
+      numero: targetNb.nextObsNumber || targetNb.observaciones.length + 1,
+      updatedAt: now,
+    };
+
+    const updatedSource: Inspection = {
+      ...activeInspection,
+      observaciones: activeInspection.observaciones.filter((o) => o.id !== obsId),
+      updatedAt: now,
+    };
+
+    const updatedTarget: Inspection = {
+      ...targetNb,
+      observaciones: [...targetNb.observaciones, movedObs],
+      nextObsNumber: (targetNb.nextObsNumber || targetNb.observaciones.length) + 1,
+      updatedAt: now,
+    };
+
+    await Promise.all([saveInspection(updatedSource), saveInspection(updatedTarget)]);
+    setInspections((prev) =>
+      prev.map((i) =>
+        i.id === updatedSource.id
+          ? updatedSource
+          : i.id === updatedTarget.id
+            ? updatedTarget
+            : i
+      )
+    );
+  };
+
   const handleExport = async (share: boolean) => {
     if (!activeInspection) return;
+
+    const safeCamp = (activeInspection.campamento || activeInspection.areaInspeccionada || 'CerroLindo')
+      .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 30);
+    const baseFilename = `Inspeccion_${safeCamp}_${activeInspection.fecha || 'sin_fecha'}.xlsm`;
+    const allExported = inspections.flatMap((i) => i.exportedFilenames || []);
+    let suffix: string | undefined;
+
+    if (allExported.includes(baseFilename)) {
+      const entered = window.prompt(
+        `Ya se exportó "${baseFilename}" hoy. Ingresa un sufijo para diferenciar este archivo:`,
+        '2'
+      );
+      if (entered === null) return;
+      suffix = entered.trim() || String(Date.now()).slice(-4);
+    }
+
     setExporting(true);
     try {
-      const { blob, filename } = await exportInspectionToXlsm(activeInspection, config);
+      const { blob, filename } = await exportInspectionToXlsm(
+        activeInspection,
+        config,
+        undefined,
+        suffix
+      );
 
       if (share && typeof navigator.share === 'function') {
         const file = new File([blob], filename, {
@@ -202,10 +263,14 @@ export function App() {
         downloadBlob(blob, filename);
       }
 
+      const prevNames = activeInspection.exportedFilenames || [];
       await handleUpdateInspection({
         ...activeInspection,
         status: 'Exportado',
         exportedAt: Date.now(),
+        exportedFilenames: prevNames.includes(filename)
+          ? prevNames
+          : [...prevNames, filename],
       });
     } catch (err) {
       if ((err as Error)?.name !== 'AbortError') {
@@ -242,11 +307,15 @@ export function App() {
       {screen === 'edit' && activeInspection && (
         <InspectionEditor
           inspection={activeInspection}
+          otherNotebooks={inspections
+            .filter((i) => i.id !== activeInspection.id)
+            .map((i) => ({ id: i.id, nombre: i.nombre, campamento: i.campamento }))}
           config={config}
           isOnline={isOnline}
           exporting={exporting}
           onChange={handleUpdateInspection}
           onAddCustomPlace={handleAddCustomPlace}
+          onMoveObservation={handleMoveObservation}
           onExport={handleExport}
           onBack={() => setScreen('list')}
         />

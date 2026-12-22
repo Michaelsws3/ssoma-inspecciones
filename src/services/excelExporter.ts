@@ -242,7 +242,8 @@ export async function loadTemplateBuffer(): Promise<ArrayBuffer> {
 export async function exportInspectionToXlsm(
   inspection: Inspection,
   config: AppConfig,
-  templateBufferOverride?: ArrayBuffer
+  templateBufferOverride?: ArrayBuffer,
+  filenameSuffix?: string
 ): Promise<{ blob: Blob; filename: string }> {
   const templateBuffer = templateBufferOverride || (await loadTemplateBuffer());
   const zip = await JSZip.loadAsync(templateBuffer);
@@ -583,10 +584,14 @@ export async function exportInspectionToXlsm(
     compressionOptions: { level: 6 },
   });
 
-  const safeArea = (inspection.areaInspeccionada || 'Inspeccion')
-    .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]+/g, '_')
+  const safeCamp = (inspection.campamento || inspection.areaInspeccionada || 'CerroLindo')
+    .replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
     .slice(0, 30);
-  const filename = `Reporte_SSOMA_${inspection.fecha || 'sin_fecha'}_${safeArea}.xlsm`;
+  const cleanSuffix = filenameSuffix
+    ? `_${filenameSuffix.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ_-]+/g, '')}`
+    : '';
+  const filename = `Inspeccion_${safeCamp}_${inspection.fecha || 'sin_fecha'}${cleanSuffix}.xlsm`;
 
   return { blob: outBlob, filename };
 }
