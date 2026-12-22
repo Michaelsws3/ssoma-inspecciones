@@ -1,0 +1,320 @@
+import { useState } from 'react';
+import { ArrowLeft, Plus, RotateCcw, Upload, Check, Trash2 } from 'lucide-react';
+import { DEFAULT_CONFIG, DEFAULT_RISK_CATALOG } from '../constants/defaults';
+import type { AppConfig, RiskCatalogItem } from '../types/inspection';
+
+interface Props {
+  config: AppConfig;
+  onSaveConfig: (next: AppConfig) => void;
+  onUploadTemplate: (file: File) => Promise<void>;
+  onResetTemplate: () => Promise<void>;
+  onBack: () => void;
+}
+
+export function SettingsView({
+  config,
+  onSaveConfig,
+  onUploadTemplate,
+  onResetTemplate,
+  onBack,
+}: Props) {
+  const [draft, setDraft] = useState<AppConfig>(structuredClone(config));
+  const [newRiskName, setNewRiskName] = useState('');
+  const [newRiskCat, setNewRiskCat] =
+    useState<RiskCatalogItem['categoria']>('Seguridad y salud');
+  const [savedMsg, setSavedMsg] = useState(false);
+
+  const handleSave = () => {
+    onSaveConfig(draft);
+    setSavedMsg(true);
+    setTimeout(() => setSavedMsg(false), 2000);
+  };
+
+  const toggleRisk = (id: string) => {
+    setDraft({
+      ...draft,
+      riskCatalog: draft.riskCatalog.map((r) =>
+        r.id === id ? { ...r, activo: !r.activo } : r
+      ),
+    });
+  };
+
+  const renameRisk = (id: string, nombre: string) => {
+    setDraft({
+      ...draft,
+      riskCatalog: draft.riskCatalog.map((r) => (r.id === id ? { ...r, nombre } : r)),
+    });
+  };
+
+  const addRisk = () => {
+    if (!newRiskName.trim()) return;
+    setDraft({
+      ...draft,
+      riskCatalog: [
+        ...draft.riskCatalog,
+        {
+          id: `custom-${Date.now()}`,
+          categoria: newRiskCat,
+          nombre: newRiskName.trim(),
+          activo: true,
+        },
+      ],
+    });
+    setNewRiskName('');
+  };
+
+  const restoreRisks = () => {
+    if (!window.confirm('¿Restaurar el catálogo predeterminado de 19 riesgos SSOMA?')) return;
+    setDraft({
+      ...draft,
+      riskCatalog: structuredClone(DEFAULT_RISK_CATALOG),
+    });
+  };
+
+  return (
+    <div className="min-h-screen pb-24 bg-slate-50">
+      <header className="sticky top-0 z-20 bg-slate-900 text-white px-3 py-3.5 shadow-md flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="p-2 rounded-xl hover:bg-slate-800"
+            aria-label="Volver"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <h1 className="text-base font-bold">Configuración</h1>
+        </div>
+        <button
+          type="button"
+          onClick={handleSave}
+          className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold flex items-center gap-1.5"
+        >
+          <Check className="w-4 h-4" />
+          {savedMsg ? 'Guardado' : 'Guardar'}
+        </button>
+      </header>
+
+      <main className="p-4 max-w-xl mx-auto space-y-5">
+        {/* Datos del empleador */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <h2 className="text-sm font-bold text-slate-900">Datos del Empleador y Encabezado</h2>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Razón Social
+            </label>
+            <input
+              type="text"
+              value={draft.employer.razonSocial}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  employer: { ...draft.employer, razonSocial: e.target.value },
+                })
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">RUC</label>
+              <input
+                type="text"
+                value={draft.employer.ruc}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    employer: { ...draft.employer, ruc: e.target.value },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                Actividad Económica
+              </label>
+              <input
+                type="text"
+                value={draft.employer.actividadEconomica}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    employer: { ...draft.employer, actividadEconomica: e.target.value },
+                  })
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">Domicilio</label>
+            <input
+              type="text"
+              value={draft.employer.domicilio}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  employer: { ...draft.employer, domicilio: e.target.value },
+                })
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Objetivo de la Inspección (B12:O12)
+            </label>
+            <textarea
+              rows={3}
+              value={draft.employer.objetivoInspeccion}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  employer: { ...draft.employer, objetivoInspeccion: e.target.value },
+                })
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">
+              Responsable de la Inspección (predeterminado)
+            </label>
+            <input
+              type="text"
+              value={draft.defaultResponsableInspeccion}
+              onChange={(e) =>
+                setDraft({ ...draft, defaultResponsableInspeccion: e.target.value })
+              }
+              placeholder="Tu nombre completo"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setDraft({ ...draft, employer: structuredClone(DEFAULT_CONFIG.employer) })
+            }
+            className="text-xs text-slate-500 underline"
+          >
+            Restaurar datos del empleador originales
+          </button>
+        </section>
+
+        {/* Plantilla Excel */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <h2 className="text-sm font-bold text-slate-900">Plantilla Excel (.xlsm)</h2>
+          <p className="text-xs text-slate-600">
+            Activa:{' '}
+            <span className="font-semibold text-slate-800">
+              {config.customTemplateName || 'Reporte_de_observaciones_y_hallazgos.xlsm (integrada)'}
+            </span>
+          </p>
+          <div className="flex gap-2">
+            <label className="flex-1 py-2.5 px-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-800 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer">
+              <Upload className="w-4 h-4" />
+              Cargar nueva versión (.xlsm)
+              <input
+                type="file"
+                accept=".xlsm"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (file) await onUploadTemplate(file);
+                }}
+              />
+            </label>
+            {config.customTemplateName && (
+              <button
+                type="button"
+                onClick={onResetTemplate}
+                className="py-2.5 px-3 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-semibold flex items-center gap-1"
+              >
+                <Trash2 className="w-4 h-4" />
+                Restaurar
+              </button>
+            )}
+          </div>
+        </section>
+
+        {/* Catálogo de Riesgos SSOMA */}
+        <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">
+              Catálogo de Riesgos SSOMA ({draft.riskCatalog.filter((r) => r.activo).length} activos)
+            </h2>
+            <button
+              type="button"
+              onClick={restoreRisks}
+              className="text-xs text-slate-500 flex items-center gap-1 hover:text-slate-800"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Restaurar
+            </button>
+          </div>
+
+          <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+            {draft.riskCatalog.map((r) => (
+              <div
+                key={r.id}
+                className="flex items-center gap-2 border border-slate-200 rounded-xl p-2 bg-slate-50"
+              >
+                <input
+                  type="checkbox"
+                  checked={r.activo}
+                  onChange={() => toggleRisk(r.id)}
+                  className="rounded text-orange-600 shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[10px] font-semibold text-slate-500 uppercase">
+                    {r.categoria}
+                  </p>
+                  <input
+                    type="text"
+                    value={r.nombre}
+                    onChange={(e) => renameRisk(r.id, e.target.value)}
+                    className="w-full bg-transparent text-xs font-medium text-slate-900 focus:outline-none focus:bg-white focus:px-1 rounded"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-2 border-t border-slate-200 space-y-2">
+            <p className="text-xs font-semibold text-slate-700">Agregar riesgo personalizado</p>
+            <select
+              value={newRiskCat}
+              onChange={(e) =>
+                setNewRiskCat(e.target.value as RiskCatalogItem['categoria'])
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white"
+            >
+              <option value="Seguridad y salud">Seguridad y salud</option>
+              <option value="Higiene y saneamiento (campamento)">
+                Higiene y saneamiento (campamento)
+              </option>
+              <option value="Medio ambiente">Medio ambiente</option>
+            </select>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newRiskName}
+                onChange={(e) => setNewRiskName(e.target.value)}
+                placeholder="Nombre del nuevo riesgo..."
+                className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs"
+              />
+              <button
+                type="button"
+                onClick={addRisk}
+                className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center gap-1"
+              >
+                <Plus className="w-4 h-4" />
+                Agregar
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}
